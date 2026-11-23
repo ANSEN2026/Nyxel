@@ -1182,8 +1182,8 @@ export class TextureView {
               <div class="compose-row">
                 <span class="compose-label">目标</span>
                 <select id="compose-target">
-                  <option value="source" selected>子级 · 附件图 2</option>
-                  <option value="base">父级 · 当前图</option>
+                  <option value="base" selected>父级 · 当前图</option>
+                  <option value="source">子级 · 附件图 2</option>
                 </select>
                 <select id="compose-alpha-mode">
                   <option value="none">不处理</option>
@@ -2994,6 +2994,12 @@ export class TextureView {
   }
 
   private updateComposeRows(): void {
+    // 透明处理默认作用于当前图；没有载入附件图 2 时「子级」不可选，
+    // 否则选择删除底色后点应用会看起来毫无反应。
+    const hasSource = Boolean(this.composeSource);
+    const sourceOption = this.composeTarget.querySelector('option[value="source"]') as HTMLOptionElement | null;
+    if (sourceOption) sourceOption.disabled = !hasSource;
+    if (!hasSource && this.composeTarget.value === 'source') this.composeTarget.value = 'base';
     const mode = this.composeAlphaMode.value;
     this.composeColorRow.classList.toggle('hidden', mode !== 'color');
     this.composeFeatherRow.classList.toggle('hidden', mode !== 'color');
@@ -3403,6 +3409,7 @@ export class TextureView {
     }
     this.composeChildGroup.classList.toggle('hidden', !this.composeSource);
     this.composeAddChild.classList.toggle('hidden', Boolean(this.composeSource));
+    this.updateComposeRows();
   }
 
   private composeOutputName(): string {
