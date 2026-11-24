@@ -2116,6 +2116,216 @@ function closeSelectorWindows(): void {
   }
 }
 
+interface OcrTextResult {
+  ok: boolean;
+  text?: string;
+  language?: string;
+  error?: string;
+}
+
+function tidyOcrText(value: string): string {
+  let text = value.replace(/\r\n?/g, '\n');
+  // Windows Chinese OCR adds spaces between every Chinese character.
+  for (let index = 0; index < 6; index += 1) {
+    text = text.replace(/([㐀-鿿])\s+(?=[㐀-鿿])/g, '$1');
+  }
+  text = text.replace(/\s+([，。！？；：、）】》])/g, '$1');
+  return text.replace(/[ \t]+\n/g, '\n').trim();
+}
+
+async function runWindowsOcr(dataUrl: string): Promise<OcrTextResult> {
+  let workDir = '';
+  try {
+    const buffer = dataUrlToPngBuffer(dataUrl);
+    workDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'nyxel-ocr-'));
+    const imagePath = path.join(workDir, 'image.png');
+    const scriptPath = path.join(workDir, 'ocr.ps1');
+    const outputPath = path.join(workDir, 'result.json');
+    await fs.promises.writeFile(imagePath, buffer);
+    const scriptSource = await fs.promises.readFile(path.join(__dirname, '..', 'electron', 'ocr.ps1'), 'utf8');
+    await fs.promises.writeFile(scriptPath, scriptSource, 'utf8');
+    const result = await new Promise<OcrTextResult>((resolve) => {
+      const child = spawn('powershell.exe', [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-File',
+        scriptPath,
+        '-ImagePath',
+        imagePath,
+        '-OutputPath',
+        outputPath
+      ], { windowsHide: true });
+      let stderr = '';
+      let settled = false;
+      const finish = (value: OcrTextResult): void => {
+        if (settled) return;
+        settled = true;
+        resolve(value);
+      };
+      const timer = setTimeout(() => {
+        try {
+          child.kill();
+        } catch {
+          // ignore
+        }
+        finish({ ok: false, error: 'OCR_TIMEOUT' });
+      }, 45000);
+      child.stderr?.on('data', (chunk) => {
+        if (stderr.length < 4000) stderr += chunk.toString();
+      });
+      child.on('error', (error) => {
+        clearTimeout(timer);
+        finish({ ok: false, error: error.message });
+      });
+      child.on('close', () => {
+        clearTimeout(timer);
+        try {
+          const raw = fs.readFileSync(outputPath, 'utf8').replace(/^﻿/, '');
+          finish(JSON.parse(raw) as OcrTextResult);
+        } catch {
+          finish({ ok: false, error: stderr.trim() || 'OCR_FAILED' });
+        }
+      });
+    });
+    if (result.ok && typeof result.text === 'string') {
+      const text = tidyOcrText(result.text);
+      if (!text) return { ok: false, error: 'NO_TEXT' };
+      return { ok: true, text, language: result.language };
+    }
+    return result;
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  } finally {
+    if (workDir) {
+      try {
+        await fs.promises.rm(workDir, { recursive: true, force: true });
+      } catch {
+        // ignore cleanup failures
+      }
+    }
+  }
+}
+
+const TRANSLATE_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+
+function chunkTextByChars(text: string, maxChars: number): string[] {
+  const chunks: string[] = [];
+  let rest = text.trim();
+  while (rest.length > maxChars) {
+    let cut = rest.lastIndexOf('\n', maxChars);
+    if (cut < maxChars * 0.6) cut = rest.lastIndexOf(' ', maxChars);
+    if (cut < maxChars * 0.6) cut = maxChars;
+    chunks.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).trim();
+  }
+  if (rest) chunks.push(rest);
+  return chunks.filter(Boolean);
+}
+
+function chunkTextByBytes(text: string, maxBytes: number): string[] {
+  const chunks: string[] = [];
+  let current = '';
+  for (const char of text) {
+    if (current && Buffer.byteLength(current + char, 'utf8') > maxBytes) {
+      chunks.push(current.trim());
+      current = '';
+    }
+    current += char;
+  }
+  if (current.trim()) chunks.push(current.trim());
+  return chunks.filter(Boolean);
+}
+
+function decodeTranslationEntities(value: string): string {
+  return value
+    .replace(/&quot;/g, '"')
+    .replace(/&#0?39;/g, "'")
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&');
+}
+
+async function translateWithGoogle(text: string, target: string): Promise<{ ok: boolean; text?: string; error?: string }> {
+  const chunks = chunkTextByChars(text, 1500);
+  const parts: string[] = [];
+  for (const chunk of chunks) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7000);
+    try {
+      const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(target)}&dt=t&q=${encodeURIComponent(chunk)}`;
+      const response = await net.fetch(url, {
+        headers: { 'User-Agent': TRANSLATE_USER_AGENT },
+        signal: controller.signal
+      });
+      if (!response.ok) return { ok: false, error: `GOOGLE_HTTP_${response.status}` };
+      const data = await response.json() as unknown;
+      const rows = Array.isArray(data) && Array.isArray((data as unknown[])[0]) ? (data as unknown[])[0] as unknown[] : [];
+      const translated = rows
+        .map((row) => (Array.isArray(row) ? String((row as unknown[])[0] ?? '') : ''))
+        .join('');
+      if (!translated) return { ok: false, error: 'GOOGLE_EMPTY' };
+      parts.push(translated);
+    } catch (error) {
+      const message = error instanceof Error
+        ? error.name === 'AbortError' ? 'GOOGLE_TIMEOUT' : error.message
+        : String(error);
+      return { ok: false, error: message };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return { ok: true, text: parts.join('\n') };
+}
+
+function detectTranslationSource(text: string): 'zh-CN' | 'en' {
+  const cjk = (text.match(/[㐀-鿿]/g) ?? []).length;
+  const latin = (text.match(/[A-Za-z]/g) ?? []).length;
+  return cjk >= Math.max(1, Math.round(latin * 0.4)) ? 'zh-CN' : 'en';
+}
+
+async function translateWithMyMemory(text: string, target: string): Promise<{ ok: boolean; text?: string; error?: string }> {
+  const source = detectTranslationSource(text);
+  const langpair = `${source}|${target}`;
+  const chunks = chunkTextByBytes(text, 460);
+  const parts: string[] = [];
+  for (const chunk of chunks) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+    try {
+      const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(chunk)}&langpair=${encodeURIComponent(langpair)}`;
+      const response = await net.fetch(url, {
+        headers: { 'User-Agent': TRANSLATE_USER_AGENT },
+        signal: controller.signal
+      });
+      if (!response.ok) return { ok: false, error: `MYMEMORY_HTTP_${response.status}` };
+      const data = await response.json() as { responseStatus?: number; responseData?: { translatedText?: string } };
+      const translated = data?.responseData?.translatedText;
+      if (!translated) return { ok: false, error: 'MYMEMORY_EMPTY' };
+      parts.push(decodeTranslationEntities(translated));
+    } catch (error) {
+      const message = error instanceof Error
+        ? error.name === 'AbortError' ? 'MYMEMORY_TIMEOUT' : error.message
+        : String(error);
+      return { ok: false, error: message };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return { ok: true, text: parts.join('\n') };
+}
+
+async function translateOcrText(text: string, target: string): Promise<{ ok: boolean; text?: string; provider?: string; error?: string }> {
+  const google = await translateWithGoogle(text, target);
+  if (google.ok) return { ok: true, text: google.text, provider: 'google' };
+  const fallback = await translateWithMyMemory(text, target);
+  if (fallback.ok) return { ok: true, text: fallback.text, provider: 'mymemory' };
+  return { ok: false, error: fallback.error || google.error || 'TRANSLATE_FAILED' };
+}
+
 function resolveCapture(result: CaptureResult): void {
   const resolve = selectorResolver;
   selectorResolver = null;
@@ -4238,6 +4448,21 @@ function registerIpc(): void {
 
   ipcMain.on('selector:cancel', () => {
     resolveCapture({ ok: false, cancelled: true });
+  });
+
+  ipcMain.handle('selector:ocr', async (_event, payload: { dataUrl?: string }) => {
+    const dataUrl = typeof payload?.dataUrl === 'string' ? payload.dataUrl : '';
+    if (!dataUrl.startsWith('data:image/')) return { ok: false, error: 'INVALID_IMAGE' };
+    return runWindowsOcr(dataUrl);
+  });
+
+  ipcMain.handle('selector:translate', async (_event, payload: { text?: string; target?: string }) => {
+    const text = typeof payload?.text === 'string' ? payload.text.trim() : '';
+    const requested = typeof payload?.target === 'string' ? payload.target : 'zh-CN';
+    const target = ['zh-CN', 'en', 'ja', 'ko'].includes(requested) ? requested : 'zh-CN';
+    if (!text) return { ok: false, error: 'EMPTY_TEXT' };
+    if (text.length > 20000) return { ok: false, error: 'TEXT_TOO_LONG' };
+    return translateOcrText(text, target);
   });
 
   ipcMain.handle('editor:save', async (event, dataUrl: string) => {

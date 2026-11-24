@@ -19,5 +19,7 @@ contextBridge.exposeInMainWorld('selector', {
   },
   cancel: () => {
     ipcRenderer.send('selector:cancel');
-  }
+  },
+  ocr: (dataUrl: string) => ipcRenderer.invoke('selector:ocr', { dataUrl }),
+  translate: (text: string, target: string) => ipcRenderer.invoke('selector:translate', { text, target })
 });

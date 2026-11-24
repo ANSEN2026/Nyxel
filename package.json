@@ -50,6 +50,7 @@
       "dist-electron/**/*",
       "electron/selector.html",
       "electron/editor.html",
+      "electron/ocr.ps1",
       "resources/**/*",
       "!resources/official-textures/**/*",
       "!resources/official-models/**/*",

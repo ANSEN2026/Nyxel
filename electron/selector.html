@@ -167,6 +167,119 @@
         width: 26px;
         color: #ff9a9a;
       }
+      #ocr-panel {
+        position: fixed;
+        display: none;
+        flex-direction: column;
+        gap: 7px;
+        z-index: 8;
+        width: 400px;
+        max-height: 380px;
+        padding: 9px 10px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 9px;
+        background: rgba(24, 24, 24, 0.97);
+        color: #ececec;
+        font-size: 12px;
+        box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5);
+        cursor: default;
+        user-select: text;
+      }
+      #ocr-panel.visible {
+        display: flex;
+      }
+      .ocr-head {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex: none;
+      }
+      .ocr-head strong {
+        flex: none;
+        font-size: 12px;
+        font-weight: 650;
+        white-space: nowrap;
+      }
+      .ocr-lang {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        color: #9a9a9a;
+        font-size: 10px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .ocr-head .spacer {
+        display: none;
+      }
+      #ocr-panel select,
+      #ocr-panel button {
+        height: 23px;
+        padding: 0 6px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 5px;
+        background: rgba(255, 255, 255, 0.06);
+        color: #dedede;
+        font: inherit;
+        font-size: 10px;
+        cursor: pointer;
+      }
+      #ocr-panel select {
+        max-width: 82px;
+      }
+      #ocr-panel button:hover:not(:disabled) {
+        background: rgba(255, 255, 255, 0.14);
+        color: #fff;
+      }
+      #ocr-panel button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      #ocr-translate,
+      #ocr-copy {
+        color: #8fd4ff;
+      }
+      #ocr-close {
+        width: 24px;
+        padding: 0;
+        color: #ff9a9a;
+      }
+      .ocr-status {
+        flex: none;
+        color: #ffb4b4;
+        font-size: 11px;
+        line-height: 1.4;
+      }
+      .ocr-status:empty {
+        display: none;
+      }
+      .ocr-status.ok {
+        color: #8fd8a8;
+      }
+      .ocr-body {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        overflow: auto;
+      }
+      .ocr-text {
+        white-space: pre-wrap;
+        word-break: break-word;
+        line-height: 1.55;
+      }
+      .ocr-source {
+        color: #b9b9b9;
+        font-size: 11px;
+      }
+      .ocr-result {
+        color: #fff;
+        font-size: 13px;
+        padding-top: 7px;
+        border-top: 1px solid rgba(255, 255, 255, 0.1);
+      }
+      .ocr-text.hidden {
+        display: none;
+      }
     </style>
   </head>
   <body>
@@ -210,9 +323,34 @@
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h12M7 6V4h6v2M6 6l1 10h6l1-10"/></svg>
       </button>
       <span class="divider"></span>
+      <button type="button" id="ocr" title="提取选中区域文字">文</button>
+      <button type="button" id="translate" title="识别并翻译选中区域">译</button>
+      <span class="divider"></span>
       <span id="size">0 × 0</span>
       <button type="button" id="confirm" title="确定并保存/复制">✓ 确定</button>
       <button type="button" id="cancel" title="取消">✕</button>
+    </div>
+
+    <div id="ocr-panel" aria-live="polite">
+      <div class="ocr-head">
+        <strong id="ocr-title">提取文字</strong>
+        <span class="ocr-lang" id="ocr-lang"></span>
+        <span class="spacer"></span>
+        <select id="ocr-target" title="翻译目标语言">
+          <option value="zh-CN">中文</option>
+          <option value="en">English</option>
+          <option value="ja">日本語</option>
+          <option value="ko">한국어</option>
+        </select>
+        <button type="button" id="ocr-translate" title="翻译识别结果">翻译</button>
+        <button type="button" id="ocr-copy" title="复制文字">复制</button>
+        <button type="button" id="ocr-close" title="关闭">×</button>
+      </div>
+      <div class="ocr-status" id="ocr-status"></div>
+      <div class="ocr-body">
+        <div class="ocr-text ocr-source" id="ocr-source"></div>
+        <div class="ocr-text ocr-result hidden" id="ocr-result"></div>
+      </div>
     </div>
 
     <script>
@@ -234,6 +372,18 @@
         const brushSize = document.getElementById('brush-size');
         const undoButton = document.getElementById('undo');
         const clearButton = document.getElementById('clear');
+        const ocrButton = document.getElementById('ocr');
+        const translateButton = document.getElementById('translate');
+        const ocrPanel = document.getElementById('ocr-panel');
+        const ocrTitleEl = document.getElementById('ocr-title');
+        const ocrLangEl = document.getElementById('ocr-lang');
+        const ocrTarget = document.getElementById('ocr-target');
+        const ocrTranslateButton = document.getElementById('ocr-translate');
+        const ocrCopyButton = document.getElementById('ocr-copy');
+        const ocrCloseButton = document.getElementById('ocr-close');
+        const ocrStatusEl = document.getElementById('ocr-status');
+        const ocrSourceEl = document.getElementById('ocr-source');
+        const ocrResultEl = document.getElementById('ocr-result');
         const toolButtons = [...toolbar.querySelectorAll('[data-tool]')];
         const swatches = [...toolbar.querySelectorAll('[data-color]')];
 
@@ -250,6 +400,12 @@
         let operations = [];
         let currentOperation = null;
         let drawPointerId = null;
+        let ocrBusy = false;
+        let ocrMode = 'ocr';
+        let ocrSourceText = '';
+        let ocrTranslatedText = '';
+        let ocrLangBase = '';
+        let ocrRequestToken = 0;
 
         window.selector.onImage((dataUrl) => {
           screenEl.style.backgroundImage = `url("${dataUrl}")`;
@@ -264,6 +420,200 @@
           const right = Math.max(left, Math.min(window.innerWidth, x + width));
           const bottom = Math.max(top, Math.min(window.innerHeight, y + height));
           return { x: left, y: top, width: right - left, height: bottom - top };
+        }
+
+        function setOcrBusy(value) {
+          ocrBusy = value;
+          ocrButton.disabled = value;
+          translateButton.disabled = value;
+          ocrTranslateButton.disabled = value || !ocrSourceText;
+          ocrCopyButton.disabled = value || !(ocrSourceText || ocrTranslatedText);
+        }
+
+        function setOcrStatus(message, tone) {
+          ocrStatusEl.textContent = message || '';
+          ocrStatusEl.classList.toggle('ok', tone === 'ok');
+        }
+
+        function closeOcrPanel() {
+          ocrRequestToken += 1;
+          ocrBusy = false;
+          ocrPanel.classList.remove('visible');
+          setOcrStatus('');
+        }
+
+        function positionOcrPanel() {
+          if (!rect || !ocrPanel.classList.contains('visible')) return;
+          const width = ocrPanel.offsetWidth || 400;
+          const height = ocrPanel.offsetHeight || 220;
+          let left = rect.x;
+          if (left + width > window.innerWidth - 8) left = Math.max(8, window.innerWidth - width - 8);
+          const toolbarHeight = toolbar.offsetHeight || 38;
+          let top = rect.y + rect.height + 8 + toolbarHeight + 8;
+          if (top + height > window.innerHeight - 8) {
+            top = Math.max(8, rect.y - height - 8);
+          }
+          ocrPanel.style.left = `${Math.round(left)}px`;
+          ocrPanel.style.top = `${Math.round(top)}px`;
+        }
+
+        function positionOcrPanelAfterRender() {
+          requestAnimationFrame(() => positionOcrPanel());
+        }
+
+        function selectionDataUrl() {
+          if (!rect || !screenImage) return '';
+          const scaleX = screenImage.naturalWidth / Math.max(1, window.innerWidth);
+          const scaleY = screenImage.naturalHeight / Math.max(1, window.innerHeight);
+          const output = document.createElement('canvas');
+          output.width = Math.max(1, Math.round(rect.width * scaleX));
+          output.height = Math.max(1, Math.round(rect.height * scaleY));
+          const context = output.getContext('2d');
+          if (!context) return '';
+          context.drawImage(
+            screenImage,
+            Math.round(rect.x * scaleX),
+            Math.round(rect.y * scaleY),
+            Math.round(rect.width * scaleX),
+            Math.round(rect.height * scaleY),
+            0,
+            0,
+            output.width,
+            output.height
+          );
+          return output.toDataURL('image/png');
+        }
+
+        function defaultTranslateTarget(text) {
+          return /[㐀-鿿]/.test(text) ? 'en' : 'zh-CN';
+        }
+
+        function showOcrPanel(mode) {
+          ocrMode = mode;
+          ocrPanel.classList.add('visible');
+          ocrTitleEl.textContent = mode === 'translate' ? '翻译' : '提取文字';
+          ocrLangEl.textContent = '';
+          ocrLangBase = '';
+          ocrSourceEl.textContent = '';
+          ocrSourceEl.classList.add('hidden');
+          ocrResultEl.textContent = '';
+          ocrResultEl.classList.add('hidden');
+          ocrCopyButton.textContent = '复制';
+          setOcrStatus('');
+          positionOcrPanelAfterRender();
+        }
+
+        function renderOcrText(text, language) {
+          ocrSourceText = text;
+          ocrTranslatedText = '';
+          ocrSourceEl.textContent = text;
+          ocrSourceEl.classList.remove('hidden');
+          ocrResultEl.textContent = '';
+          ocrResultEl.classList.add('hidden');
+          ocrLangBase = language ? `本地 OCR · ${language}` : '本地 OCR';
+          ocrLangEl.textContent = ocrLangBase;
+          ocrTarget.value = defaultTranslateTarget(text);
+          ocrCopyButton.textContent = '复制';
+          setOcrBusy(false);
+          positionOcrPanelAfterRender();
+        }
+
+        async function translateOcr() {
+          if (!ocrSourceText || ocrBusy) return;
+          const target = ocrTarget.value || 'zh-CN';
+          const token = ++ocrRequestToken;
+          ocrMode = 'translate';
+          ocrTitleEl.textContent = '翻译';
+          setOcrBusy(true);
+          setOcrStatus('正在翻译…');
+          try {
+            const result = await window.selector.translate(ocrSourceText, target);
+            if (token !== ocrRequestToken) return;
+            if (!result || !result.ok) {
+              setOcrStatus('翻译失败：在线翻译服务暂不可用，请检查网络或代理。');
+              setOcrBusy(false);
+              return;
+            }
+            ocrTranslatedText = result.text || '';
+            ocrResultEl.textContent = ocrTranslatedText;
+            ocrResultEl.classList.remove('hidden');
+            ocrCopyButton.textContent = '复制译文';
+            const provider = result.provider === 'google' ? 'Google 翻译' : 'MyMemory 备用翻译';
+            ocrLangEl.textContent = `${ocrLangBase} · ${provider}`;
+            setOcrStatus('');
+            setOcrBusy(false);
+            positionOcrPanelAfterRender();
+          } catch (error) {
+            if (token !== ocrRequestToken) return;
+            setOcrStatus(`翻译失败：${error instanceof Error ? error.message : String(error)}`);
+            setOcrBusy(false);
+          }
+        }
+
+        async function runOcr(mode) {
+          if (!rect || ocrBusy) return;
+          if (rect.width < 6 || rect.height < 6) return;
+          showOcrPanel(mode);
+          if (!screenImage) {
+            setOcrStatus('截图还没有加载完成，请稍后再试。');
+            return;
+          }
+          const token = ++ocrRequestToken;
+          ocrSourceText = '';
+          ocrTranslatedText = '';
+          setOcrBusy(true);
+          ocrSourceEl.classList.add('hidden');
+          ocrResultEl.classList.add('hidden');
+          setOcrStatus('正在识别文字…');
+          try {
+            const dataUrl = selectionDataUrl();
+            if (!dataUrl) throw new Error('EMPTY_SELECTION');
+            const result = await window.selector.ocr(dataUrl);
+            if (token !== ocrRequestToken) return;
+            if (!result || !result.ok) {
+              const code = result && result.error ? String(result.error) : '';
+              if (code === 'NO_OCR_LANGUAGE') {
+                setOcrStatus('系统没有可用的 OCR 语言包，请在 Windows 设置 → 语言 中安装中文语言包。');
+              } else if (code === 'NO_TEXT') {
+                setOcrStatus('没有识别到文字，请重新框选或放大选区。');
+              } else if (code === 'OCR_TIMEOUT') {
+                setOcrStatus('文字识别超时，请缩小选区后重试。');
+              } else {
+                setOcrStatus(`文字识别失败：${code || '未知错误'}`);
+              }
+              setOcrBusy(false);
+              return;
+            }
+            renderOcrText(result.text || '', result.language || '');
+            if (mode === 'translate') {
+              await translateOcr();
+            } else {
+              setOcrStatus('');
+            }
+          } catch (error) {
+            if (token !== ocrRequestToken) return;
+            setOcrStatus(`文字识别失败：${error instanceof Error ? error.message : String(error)}`);
+            setOcrBusy(false);
+          }
+        }
+
+        async function copyOcrText() {
+          const text = ocrMode === 'translate' && ocrTranslatedText ? ocrTranslatedText : ocrSourceText;
+          if (!text) return;
+          try {
+            await navigator.clipboard.writeText(text);
+            setOcrStatus('已复制到剪贴板', 'ok');
+          } catch {
+            const area = document.createElement('textarea');
+            area.value = text;
+            area.style.position = 'fixed';
+            area.style.opacity = '0';
+            document.body.append(area);
+            area.select();
+            const ok = document.execCommand('copy');
+            area.remove();
+            setOcrStatus(ok ? '已复制到剪贴板' : '复制失败，请手动选择文字复制', ok ? 'ok' : '');
+          }
         }
 
         function clearAnnotations() {
@@ -337,6 +687,10 @@
           rect = null;
           dragging = false;
           drawing = false;
+          closeOcrPanel();
+          ocrSourceText = '';
+          ocrTranslatedText = '';
+          ocrBusy = false;
           selection.style.display = 'none';
           annotation.style.display = 'none';
           toolbar.style.display = 'none';
@@ -491,12 +845,24 @@
         clearButton.addEventListener('click', () => {
           clearAnnotations();
         });
+        ocrButton.addEventListener('click', () => void runOcr('ocr'));
+        translateButton.addEventListener('click', () => void runOcr('translate'));
+        ocrTranslateButton.addEventListener('click', () => {
+          if (ocrSourceText) void translateOcr();
+          else void runOcr('translate');
+        });
+        ocrCopyButton.addEventListener('click', () => void copyOcrText());
+        ocrCloseButton.addEventListener('click', () => closeOcrPanel());
+        ocrTarget.addEventListener('change', () => {
+          if (ocrSourceText && ocrMode === 'translate' && !ocrBusy) void translateOcr();
+        });
         confirmButton.addEventListener('click', confirm);
         cancelButton.addEventListener('click', () => window.selector.cancel());
         toolbar.addEventListener('pointerdown', (event) => event.stopPropagation());
+        ocrPanel.addEventListener('pointerdown', (event) => event.stopPropagation());
 
         document.addEventListener('pointerdown', (event) => {
-          if (event.target instanceof Element && event.target.closest('#toolbar')) return;
+          if (event.target instanceof Element && event.target.closest('#toolbar, #ocr-panel')) return;
           if (event.button === 2) {
             window.selector.cancel();
             return;
@@ -573,10 +939,16 @@
         });
 
         document.addEventListener('keydown', (event) => {
+          const inOcrPanel = event.target instanceof Element && Boolean(event.target.closest('#ocr-panel'));
           if (event.key === 'Escape') {
             event.preventDefault();
+            if (ocrPanel.classList.contains('visible')) {
+              closeOcrPanel();
+              return;
+            }
             window.selector.cancel();
           } else if (event.key === 'Enter') {
+            if (inOcrPanel) return;
             event.preventDefault();
             confirm();
           } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
@@ -594,6 +966,7 @@
           if (rect) {
             updateSelection(rect.x, rect.y, rect.width, rect.height);
             if (!dragging) positionToolbar();
+            positionOcrPanel();
           }
         });
       })();
