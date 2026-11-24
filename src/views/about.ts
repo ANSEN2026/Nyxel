@@ -3,7 +3,7 @@ import iconUrl from '../assets/app-icon.png';
 
 const BILIBILI_URL = 'https://space.bilibili.com/354642845?spm_id_from=333.1007.0.0';
 const AFDIAN_URL = 'https://ifdian.net/a/nyxelstudio';
-const GITHUB_URL = 'https://github.com/ANSEN2026/Nyxel';
+const DOWNLOAD_URL = 'https://pan.quark.cn/s/97c974aad2b7?pwd=FrTU';
 const QQ_GROUP = '757979659';
 
 export class AboutView {
@@ -44,9 +44,9 @@ export class AboutView {
               <span class="about-link-text"><strong>赞助发电</strong><small>ifdian.net/a/nyxelstudio</small></span>
               <span class="about-link-arrow">↗</span>
             </a>
-            <a class="about-link" href="${GITHUB_URL}" target="_blank" rel="noreferrer">
-              <span class="about-link-icon github">GH</span>
-              <span class="about-link-text"><strong>GitHub</strong><small>github.com/ANSEN2026/Nyxel</small></span>
+            <a class="about-link" href="${DOWNLOAD_URL}" target="_blank" rel="noreferrer">
+              <span class="about-link-icon quark">网</span>
+              <span class="about-link-text"><strong>网盘下载</strong><small>pan.quark.cn · 提取码 FrTU</small></span>
               <span class="about-link-arrow">↗</span>
             </a>
           </div>

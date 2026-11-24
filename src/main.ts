@@ -2,7 +2,7 @@ import './styles.css';
 import logoUrl from './assets/app-icon-face.png';
 import { audioMonitor } from './lib/audio-monitor';
 import { startTitleWave } from './lib/title-wave';
-import type { AccountUser, AppInfo, RecentProject, Settings, StatusApi, ToastApi, ToastKind, UpdateCheckResult, ViewName } from './types';
+import type { AccountUser, AppInfo, RecentProject, Settings, StatusApi, ToastApi, ToastKind, ViewName } from './types';
 import { AboutView } from './views/about';
 import { AccountView } from './views/account';
 import { ColorView } from './views/color';
@@ -91,7 +91,7 @@ appRoot.innerHTML = `
         <canvas class="titlebar-wave" id="titlebar-wave" aria-hidden="true"></canvas>
         <div class="titlebar-title" id="titlebar-title">当前：<strong>首页</strong></div>
         <div class="titlebar-actions">
-          <button id="btn-update" class="update-button" type="button" title="检查更新" aria-label="检查更新">
+          <button id="btn-update" class="update-button" type="button" title="下载最新版本" aria-label="下载最新版本">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.2"/><path d="M12 16.2V7.8M8.6 11.2 12 7.8l3.4 3.4"/></svg>
           </button>
           <button id="btn-screenshot" type="button" title="截图（Ctrl+Alt+A）">
@@ -103,16 +103,6 @@ appRoot.innerHTML = `
           <button id="btn-close" class="close" type="button" title="关闭">×</button>
         </div>
       </header>
-      <div class="update-banner hidden" id="update-banner">
-        <span class="update-banner-icon" aria-hidden="true">↑</span>
-        <div class="update-banner-text">
-          <strong id="update-banner-title">发现新版本</strong>
-          <span id="update-banner-sub"></span>
-        </div>
-        <a class="update-banner-action" id="update-banner-action" href="https://github.com/ANSEN2026/Nyxel/releases" target="_blank" rel="noreferrer">下载更新</a>
-        <button type="button" id="update-banner-dismiss">稍后</button>
-        <button type="button" class="update-banner-close" id="update-banner-close" aria-label="关闭更新提示">×</button>
-      </div>
       <section class="workspace" id="workspace"></section>
       <footer class="statusbar">
         <span class="status-dot"></span>
@@ -146,94 +136,34 @@ const statusLog = document.querySelector('#status-log') as HTMLElement;
 const sidebarFooter = document.querySelector('.sidebar-footer') as HTMLElement | null;
 const toastContainer = document.querySelector('#toast-container') as HTMLElement;
 const sponsorCard = document.querySelector('#sponsor-card') as HTMLElement | null;
-const updateBanner = document.querySelector('#update-banner') as HTMLElement | null;
-const updateBannerTitle = document.querySelector('#update-banner-title') as HTMLElement | null;
-const updateBannerSub = document.querySelector('#update-banner-sub') as HTMLElement | null;
-const updateBannerAction = document.querySelector('#update-banner-action') as HTMLAnchorElement | null;
 const updateButton = document.querySelector('#btn-update') as HTMLButtonElement | null;
 const titleWaveCanvas = document.querySelector('#titlebar-wave') as HTMLCanvasElement | null;
 if (titleWaveCanvas) startTitleWave(titleWaveCanvas);
 
 let updateCheckInFlight = false;
-let lastAutoUpdateCheck = 0;
-let pendingUpdate: UpdateCheckResult | null = null;
 
-function setUpdateIndicator(result: UpdateCheckResult | null): void {
-  if (!updateButton) return;
-  const available = Boolean(result?.ok && result.hasUpdate && result.latestVersion);
-  updateButton.classList.toggle('has-update', available);
-  const title = available ? `发现新版本 v${result?.latestVersion}，点击查看` : '检查更新';
-  updateButton.title = title;
-  updateButton.setAttribute('aria-label', title);
-}
-
-function showUpdateBanner(result: UpdateCheckResult): void {
-  if (!updateBanner || !result.latestVersion) return;
-  pendingUpdate = result;
-  setUpdateIndicator(result);
-  if (updateBannerTitle) updateBannerTitle.textContent = `发现新版本 v${result.latestVersion}`;
-  if (updateBannerSub) {
-    updateBannerSub.textContent = `当前 v${result.currentVersion}${result.channel === 'beta' ? ' · 测试频道' : ''}`;
-  }
-  if (updateBannerAction) {
-    updateBannerAction.href = result.downloadUrl || result.releaseUrl || 'https://github.com/ANSEN2026/Nyxel/releases';
-  }
-  updateBanner.classList.remove('hidden');
-}
-
-function dismissUpdateBanner(): void {
-  updateBanner?.classList.add('hidden');
-}
-
-async function autoCheckForUpdates(): Promise<void> {
-  if (updateCheckInFlight || !navigator.onLine) return;
-  const now = Date.now();
-  if (now - lastAutoUpdateCheck < 5 * 60 * 1000) return;
-  lastAutoUpdateCheck = now;
-  updateCheckInFlight = true;
-  try {
-    const result = await window.nyxel.update.check();
-    if (!result.ok) return;
-    pendingUpdate = result.hasUpdate && result.latestVersion ? result : null;
-    setUpdateIndicator(pendingUpdate);
-  } catch {
-    // Offline or GitHub unavailable: update checks stay silent.
-  } finally {
-    updateCheckInFlight = false;
-  }
-}
-
-async function checkForUpdatesManually(): Promise<void> {
+async function openDownloadPage(): Promise<void> {
   if (!updateButton || updateCheckInFlight) return;
-  if (pendingUpdate) {
-    showUpdateBanner(pendingUpdate);
-    return;
-  }
   updateCheckInFlight = true;
   updateButton.classList.add('checking');
   try {
     const result = await window.nyxel.update.check();
-    pendingUpdate = result.ok && result.hasUpdate && result.latestVersion ? result : null;
-    setUpdateIndicator(pendingUpdate);
-    if (pendingUpdate) {
-      showUpdateBanner(pendingUpdate);
-      toast(`发现新版本 v${pendingUpdate.latestVersion}`, 'success');
-    } else if (result.ok) {
-      toast('当前已是最新版本', 'info');
-    } else {
-      toast('更新检查失败，请稍后再试', 'error');
+    const url = result.downloadUrl || result.releaseUrl;
+    if (!url) {
+      toast('下载地址不可用', 'error');
+      return;
     }
+    window.open(url, '_blank');
+    toast('已打开 Texture map 网盘下载页', 'success');
   } catch {
-    toast('更新检查失败，请检查网络', 'error');
+    toast('无法打开下载页，请稍后重试', 'error');
   } finally {
     updateCheckInFlight = false;
     updateButton.classList.remove('checking');
   }
 }
 
-updateButton?.addEventListener('click', () => void checkForUpdatesManually());
-document.querySelector('#update-banner-dismiss')?.addEventListener('click', dismissUpdateBanner);
-document.querySelector('#update-banner-close')?.addEventListener('click', dismissUpdateBanner);
+updateButton?.addEventListener('click', () => void openDownloadPage());
 
 const SPONSOR_VISIBLE_MS = 12_000;
 let sponsorDismissTimer: number | null = null;
@@ -733,14 +663,6 @@ async function bootstrap(): Promise<void> {
   showView('home');
   status.set('就绪', '', '');
   window.setTimeout(() => showSponsorCard(), 1000);
-  window.setTimeout(() => void autoCheckForUpdates(), 3500);
-  window.addEventListener('online', () => {
-    lastAutoUpdateCheck = 0;
-    void autoCheckForUpdates();
-  });
-  window.setInterval(() => {
-    if (!document.hidden) void autoCheckForUpdates();
-  }, 6 * 60 * 60 * 1000);
   void window.nyxel.account.status()
     .then((state) => applyAccountIndicator(state.user))
     .catch(() => applyAccountIndicator(null));

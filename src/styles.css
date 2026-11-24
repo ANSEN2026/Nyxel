@@ -501,26 +501,6 @@ label {
   stroke-width: 1.55;
 }
 
-.titlebar-actions .update-button.has-update {
-  color: #3ee27f;
-}
-
-.titlebar-actions .update-button.has-update svg {
-  filter: drop-shadow(0 0 7px rgba(62, 226, 127, 0.65));
-}
-
-.titlebar-actions .update-button.has-update::after {
-  content: '';
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #3ee27f;
-  box-shadow: 0 0 8px rgba(62, 226, 127, 0.9);
-}
-
 .titlebar-actions .update-button.checking svg {
   animation: update-breathe 0.9s ease-in-out infinite;
 }
@@ -5084,7 +5064,7 @@ label {
 
 .about-link-icon.bili { background: #fb7299; }
 .about-link-icon.afdian { background: #946ce6; }
-.about-link-icon.github { background: #24292f; }
+.about-link-icon.quark { background: #2d6cdf; }
 
 .about-link-text {
   flex: 1;

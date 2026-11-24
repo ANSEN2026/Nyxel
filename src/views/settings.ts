@@ -10,7 +10,6 @@ export class SettingsView {
   private saveHandler: (settings: Settings) => Promise<void>;
   private toast: ToastApi;
   private body: HTMLElement;
-  private updateUrl = '';
   private audioStatus: HTMLElement | null = null;
   private audioTimer = 0;
 
@@ -171,17 +170,8 @@ export class SettingsView {
           </section>
 
           <section class="settings-section">
-            <h3>更新</h3>
-            <div class="settings-row">
-              <div class="settings-label">更新通道</div>
-              <div class="settings-control">
-                <select id="set-channel">
-                  <option value="stable">稳定</option>
-                  <option value="beta">测试（含 Alpha）</option>
-                </select>
-              </div>
-            </div>
-            <div class="settings-hint" id="set-update-status">点击「检查更新」会访问 GitHub Releases；稳定频道只检查正式版，测试频道包含 Alpha / Beta。</div>
+            <h3>下载与更新</h3>
+            <div class="settings-hint" id="set-update-status">最新安装包通过 Texture map 网盘下载页发布，提取码 FrTU。点击「打开下载页」会在浏览器中打开。</div>
           </section>
 
           <section class="settings-section">
@@ -190,8 +180,7 @@ export class SettingsView {
               <div><strong>Texture map</strong> <span id="set-version">v1.0</span> · 正式版</div>
               <div id="set-runtime" class="muted"></div>
               <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
-                <button data-action="check-update">检查更新</button>
-                <button data-action="open-update" class="hidden">下载更新</button>
+                <button data-action="check-update">打开下载页</button>
                 <button data-action="licenses">许可清单</button>
                 <button data-action="privacy">隐私说明</button>
               </div>
@@ -222,7 +211,6 @@ export class SettingsView {
     const screenshotDir = this.element.querySelector('#set-screenshot-dir') as HTMLInputElement;
     const videoNoteDir = this.element.querySelector('#set-video-note-dir') as HTMLInputElement;
     const hardware = this.element.querySelector('#set-hw') as HTMLInputElement;
-    const channel = this.element.querySelector('#set-channel') as HTMLSelectElement;
     const colorCount = this.element.querySelector('#set-color-count') as HTMLSelectElement;
     const colorRatio = this.element.querySelector('#set-color-ratio') as HTMLSelectElement;
     const colorIgnore = this.element.querySelector('#set-color-ignore') as HTMLInputElement;
@@ -247,9 +235,6 @@ export class SettingsView {
     });
     hardware.addEventListener('change', () => {
       this.patch({ hardwareAcceleration: hardware.checked });
-    });
-    channel.addEventListener('change', () => {
-      this.patch({ updateChannel: channel.value as Settings['updateChannel'] });
     });
     colorCount.addEventListener('change', () => {
       this.patch({ colorCount: Number(colorCount.value) || 6 });
@@ -319,46 +304,31 @@ export class SettingsView {
       }
     });
 
-    const checkUpdateButton = this.element.querySelector('[data-action="check-update"]') as HTMLButtonElement | null;
-    const openUpdateButton = this.element.querySelector('[data-action="open-update"]') as HTMLButtonElement | null;
-    checkUpdateButton?.addEventListener('click', async () => {
-      if (!checkUpdateButton || this.appInfo?.windowsStore) return;
+    const downloadButton = this.element.querySelector('[data-action="check-update"]') as HTMLButtonElement | null;
+    downloadButton?.addEventListener('click', async () => {
+      if (!downloadButton || this.appInfo?.windowsStore) return;
       const status = this.element.querySelector('#set-update-status') as HTMLElement | null;
-      checkUpdateButton.disabled = true;
-      checkUpdateButton.textContent = '检查中…';
-      openUpdateButton?.classList.add('hidden');
-      this.updateUrl = '';
-      if (status) status.textContent = '正在访问 GitHub Releases…';
+      downloadButton.disabled = true;
+      downloadButton.textContent = '打开中…';
       try {
         const result = await window.nyxel.update.check();
-        if (!result.ok) {
-          if (status) status.textContent = `检查失败：${result.error ?? '未知错误'}`;
-          this.toast(`检查更新失败：${result.error ?? '未知错误'}`, 'error');
+        const url = result.downloadUrl ?? result.releaseUrl;
+        if (!url) {
+          if (status) status.textContent = '下载地址不可用，请稍后重试。';
+          this.toast('下载地址不可用', 'error');
           return;
         }
-        if (result.hasUpdate) {
-          this.updateUrl = result.downloadUrl ?? result.releaseUrl ?? '';
-          if (status) {
-            status.textContent = `发现新版本 ${result.latestTag ?? result.latestVersion}（当前 v${result.currentVersion}）`;
-          }
-          openUpdateButton?.classList.remove('hidden');
-          this.toast(`发现新版本 ${result.latestTag ?? result.latestVersion}`, 'success');
-        } else {
-          if (status) status.textContent = result.message ?? `已是最新版本（v${result.currentVersion}）`;
-          this.toast(result.message ?? '已是最新版本', 'success');
-        }
+        window.open(url, '_blank');
+        if (status) status.textContent = '已打开 Texture map 网盘下载页，提取码 FrTU。';
+        this.toast('已打开网盘下载页', 'success');
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        if (status) status.textContent = `检查失败：${message}`;
-        this.toast(`检查更新失败：${message}`, 'error');
+        if (status) status.textContent = `打开失败：${message}`;
+        this.toast(`打开下载页失败：${message}`, 'error');
       } finally {
-        checkUpdateButton.disabled = false;
-        checkUpdateButton.textContent = '检查更新';
+        downloadButton.disabled = false;
+        downloadButton.textContent = '打开下载页';
       }
-    });
-    openUpdateButton?.addEventListener('click', () => {
-      if (!this.updateUrl) return;
-      window.open(this.updateUrl, '_blank');
     });
     this.element.querySelector('[data-action="licenses"]')?.addEventListener('click', () => {
       this.toast('许可清单：Electron、Three.js、@comfyorg/fbx-exporter-three（MIT）、Vite、TypeScript', 'info');
@@ -384,7 +354,6 @@ export class SettingsView {
     (this.element.querySelector('#set-hw') as HTMLInputElement).checked = settings.hardwareAcceleration;
     (this.element.querySelector('#set-ffmpeg') as HTMLInputElement).value = settings.ffmpegPath;
     (this.element.querySelector('#set-hotkey') as HTMLInputElement).value = settings.screenshotHotkey;
-    (this.element.querySelector('#set-channel') as HTMLSelectElement).value = settings.updateChannel;
     (this.element.querySelector('#set-color-count') as HTMLSelectElement).value = String(settings.colorCount);
     (this.element.querySelector('#set-color-ratio') as HTMLSelectElement).value = settings.colorRatioMode;
     (this.element.querySelector('#set-color-ignore') as HTMLInputElement).checked = settings.colorIgnoreNearBW;
@@ -392,20 +361,17 @@ export class SettingsView {
     (this.element.querySelector('#set-cache-dir') as HTMLElement).textContent = settings.cacheDir;
     (this.element.querySelector('#set-version') as HTMLElement).textContent = `v${appInfo.version}`;
     (this.element.querySelector('#set-runtime') as HTMLElement).textContent = `Electron ${window.nyxel.versions.electron} · Chromium ${window.nyxel.versions.chrome} · ${appInfo.platform}/${appInfo.arch}`;
-    const checkButton = this.element.querySelector('[data-action="check-update"]') as HTMLButtonElement | null;
-    const channelSelect = this.element.querySelector('#set-channel') as HTMLSelectElement | null;
+    const downloadButton = this.element.querySelector('[data-action="check-update"]') as HTMLButtonElement | null;
     const updateStatus = this.element.querySelector('#set-update-status') as HTMLElement | null;
-    if (checkButton && channelSelect && updateStatus) {
+    if (downloadButton && updateStatus) {
       if (appInfo.windowsStore) {
-        checkButton.disabled = true;
-        checkButton.textContent = '商店版本自动更新';
-        channelSelect.disabled = true;
-        updateStatus.textContent = 'Microsoft Store 版本由商店自动更新，此构建不检查 GitHub Releases。';
+        downloadButton.disabled = true;
+        downloadButton.textContent = '商店版本自动更新';
+        updateStatus.textContent = 'Microsoft Store 版本由商店自动更新。';
       } else {
-        checkButton.disabled = false;
-        checkButton.textContent = '检查更新';
-        channelSelect.disabled = false;
-        updateStatus.textContent = '点击「检查更新」会访问 GitHub Releases；稳定频道只检查正式版，测试频道包含 Alpha / Beta。';
+        downloadButton.disabled = false;
+        downloadButton.textContent = '打开下载页';
+        updateStatus.textContent = '最新安装包通过 Texture map 网盘下载页发布，提取码 FrTU。点击「打开下载页」会在浏览器中打开。';
       }
     }
     this.element.classList.remove('hidden');
