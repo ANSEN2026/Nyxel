@@ -276,6 +276,7 @@ export class TextureView {
   private composeInvert: HTMLInputElement;
   private composePickButton: HTMLButtonElement;
   private composePreviewTimer = 0;
+  private composeLivePreviewRequested = false;
   private composeBusy = false;
   private composePicking = false;
   private textureMenu: HTMLElement;
@@ -2165,32 +2166,35 @@ export class TextureView {
     this.element.querySelector('[data-ai-seq-apply]')?.addEventListener('click', () => this.applyAiSequenceFrame());
     this.element.querySelector('[data-compose-apply]')?.addEventListener('click', () => void this.applyCompose());
     this.element.querySelector('[data-compose-export]')?.addEventListener('click', () => void this.exportCompose());
-    this.composeParentBlend.addEventListener('change', () => this.scheduleComposePreview());
+    this.composeParentBlend.addEventListener('change', () => this.scheduleComposePreview(true));
     this.composeParentOpacity.addEventListener('input', () => {
       this.composeParentOpacityValue.textContent = `${this.composeParentOpacity.value}%`;
-      this.scheduleComposePreview();
+      this.scheduleComposePreview(true);
     });
-    this.composeChildBlend.addEventListener('change', () => this.scheduleComposePreview());
+    this.composeChildBlend.addEventListener('change', () => this.scheduleComposePreview(true));
     this.composeChildOpacity.addEventListener('input', () => {
       this.composeChildOpacityValue.textContent = `${this.composeChildOpacity.value}%`;
-      this.scheduleComposePreview();
+      this.scheduleComposePreview(true);
     });
-    this.composeTarget.addEventListener('change', () => this.updateComposeRows());
+    this.composeTarget.addEventListener('change', () => {
+      this.updateComposeRows();
+      this.scheduleComposePreview(true);
+    });
     this.composeAlphaMode.addEventListener('change', () => {
       this.updateComposeRows();
-      this.scheduleComposePreview();
+      this.scheduleComposePreview(true);
     });
-    this.composeKey.addEventListener('input', () => this.scheduleComposePreview());
+    this.composeKey.addEventListener('input', () => this.scheduleComposePreview(true));
     this.composeTolerance.addEventListener('input', () => {
       this.composeToleranceValue.textContent = this.composeTolerance.value;
-      this.scheduleComposePreview();
+      this.scheduleComposePreview(true);
     });
     this.composeFeather.addEventListener('input', () => {
       this.composeFeatherValue.textContent = this.composeFeather.value;
-      this.scheduleComposePreview();
+      this.scheduleComposePreview(true);
     });
-    this.composeChannel.addEventListener('change', () => this.scheduleComposePreview());
-    this.composeInvert.addEventListener('change', () => this.scheduleComposePreview());
+    this.composeChannel.addEventListener('change', () => this.scheduleComposePreview(true));
+    this.composeInvert.addEventListener('change', () => this.scheduleComposePreview(true));
     this.composePickButton.addEventListener('click', () => {
       this.composePicking = !this.composePicking;
       this.composePickButton.textContent = this.composePicking ? '拾取中…' : '拾取';
@@ -2986,6 +2990,8 @@ export class TextureView {
 
   private openComposePanel(): void {
     if (!this.bitmap) return;
+    this.composeLivePreviewRequested = false;
+    this.clearLivePreview('compose');
     this.body.classList.add('compose-docked');
     this.composeOverlay.classList.remove('hidden');
     this.refreshComposeThumbs();
@@ -3202,17 +3208,28 @@ export class TextureView {
     }
   }
 
-  private scheduleComposePreview(): void {
+  private scheduleComposePreview(live = false): void {
+    if (live) this.composeLivePreviewRequested = true;
     window.clearTimeout(this.composePreviewTimer);
     this.composePreviewTimer = window.setTimeout(() => this.updateComposePreview(), 60);
   }
 
   private updateComposePreview(): void {
-    if (this.composeOverlay.classList.contains('hidden')) return;
+    if (this.composeOverlay.classList.contains('hidden')) {
+      this.composeLivePreviewRequested = false;
+      return;
+    }
     const size = this.element.querySelector('#compose-size') as HTMLElement | null;
     if (size && this.imageWidth && this.imageHeight) {
       size.textContent = `${this.imageWidth} × ${this.imageHeight} · 输出 PNG`;
     }
+    if (!this.composeLivePreviewRequested) return;
+    this.composeLivePreviewRequested = false;
+    if (this.panelMode !== 'detail' || !this.bitmap) return;
+    // Preview the composite, including 透明处理, while the user adjusts it.
+    const preview = this.composeImage(1024);
+    if (preview) this.showLivePreview('compose', preview);
+    else this.clearLivePreview('compose');
   }
 
   private composeImage(maxSize: number): HTMLCanvasElement | null {
@@ -3423,6 +3440,7 @@ export class TextureView {
       const canvas = this.composeImage(0);
       if (!canvas) return;
       const hadSource = Boolean(this.composeSource);
+      this.clearLivePreview('compose');
       this.setImage(canvas, canvas.width, canvas.height, this.composeOutputName(), '', canvas.width * canvas.height * 4);
       if (hadSource) this.clearComposeSource();
       this.callbacks.toast('已应用合成结果', 'success');
@@ -3479,7 +3497,7 @@ export class TextureView {
     this.composePicking = false;
     this.composePickButton.textContent = '拾取';
     this.canvas.classList.remove('picking');
-    this.scheduleComposePreview();
+    this.scheduleComposePreview(true);
   }
 
   private currentBaseName(): string {
@@ -3577,6 +3595,10 @@ export class TextureView {
       this.clearLivePreview('edge');
       this.clearLivePreview('gradient');
       this.clearLivePreview('path');
+    }
+    if (mode !== 'detail') {
+      this.composeLivePreviewRequested = false;
+      this.clearLivePreview('compose');
     }
     this.element.classList.toggle('ai-theme', mode === 'ai');
     this.element.classList.toggle('tools-theme', mode === 'tools');
