@@ -340,6 +340,7 @@ const callbacks = {
   openModelPath: async (path: string) => {
     await openModelPath(path);
   },
+  renameTextureTitle: (name: string) => updateTitle('贴图', name),
   renameModelTitle: (name: string) => updateTitle('模型', name),
   pushRecent: addRecent,
   toast,

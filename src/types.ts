@@ -441,6 +441,7 @@ export interface StatusApi {
 export interface ViewCallbacks {
   openTexturePath: (path: string) => Promise<void>;
   openModelPath: (path: string) => Promise<void>;
+  renameTextureTitle: (name: string) => void;
   renameModelTitle: (name: string) => void;
   pushRecent: (type: 'texture' | 'model', path: string, name: string) => void;
   toast: ToastApi;

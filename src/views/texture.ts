@@ -539,6 +539,7 @@ export class TextureView {
         <span class="toolbar-sep"></span>
         <button data-action="undo">撤销</button>
         <button data-action="initial" title="回到导入时的初始图">回到原图</button>
+        <button data-action="apply-image" class="primary" title="把当前调整应用到图片">应用</button>
       </div>
       <div class="view-body texture-body bg-checker">
         <canvas class="view-canvas"></canvas>
@@ -2220,6 +2221,7 @@ export class TextureView {
     });
     this.element.querySelector('[data-action="undo"]')?.addEventListener('click', () => this.undo());
     this.element.querySelector('[data-action="initial"]')?.addEventListener('click', () => this.resetToInitialImage());
+    this.element.querySelector('[data-action="apply-image"]')?.addEventListener('click', () => this.applyCurrentAdjustments());
     this.canvas.addEventListener('contextmenu', (event) => {
       if (!this.bitmap) return;
       event.preventDefault();
@@ -2616,6 +2618,7 @@ export class TextureView {
       this.clearPenPath(false);
     }
     this.callbacks.status.set(name, `${width} × ${height} · ${formatBytes(size)}`);
+    this.callbacks.renameTextureTitle(name);
     if (filePath) this.callbacks.pushRecent('texture', filePath, name);
 
     this.isNormalMap = false;
@@ -3449,6 +3452,80 @@ export class TextureView {
     } finally {
       this.composeBusy = false;
     }
+  }
+
+  private resetDetailAdjustments(): void {
+    this.setLevelsEnabled(false);
+    this.resetLevels();
+    this.setCurvesEnabled(false);
+    this.resetCurve();
+    if (this.invertToggle.checked) {
+      this.invertToggle.checked = false;
+      this.invertToggle.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    if (this.grayscaleToggle.checked) {
+      this.grayscaleToggle.checked = false;
+      this.grayscaleToggle.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    if (this.brightnessInput.value !== '0') {
+      this.brightnessInput.value = '0';
+      this.brightnessInput.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    if (this.contrastInput.value !== '0') {
+      this.contrastInput.value = '0';
+      this.contrastInput.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    if (this.fillBackgroundToggle.checked) {
+      this.fillBackgroundToggle.checked = false;
+      this.fillBackgroundToggle.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  }
+
+  // 右上角「应用」：把左侧当前看到的透明处理结果 + 细节调节写入新图片。
+  private applyCurrentAdjustments(): void {
+    if (!this.bitmap) {
+      this.callbacks.toast('请先打开一张贴图', 'info');
+      return;
+    }
+    const hasDetailAdjustments = this.levelsEnabled || this.curvesEnabled ||
+      this.invertEnabled || this.grayscaleEnabled ||
+      this.brightnessValue !== 0 || this.contrastValue !== 0 ||
+      this.fillBackgroundEnabled;
+    const hasComposePreview = this.livePreviewOwner === 'compose' && this.panelMode === 'detail';
+    if (!hasDetailAdjustments && !hasComposePreview) {
+      this.callbacks.toast('当前没有可应用的调整', 'info');
+      return;
+    }
+    const snapshot = this.captureUndoSnapshot(true);
+    let output: HTMLCanvasElement | null = null;
+    if (hasComposePreview) output = this.composeImage(0);
+    if (!output) {
+      output = document.createElement('canvas');
+      output.width = this.imageWidth;
+      output.height = this.imageHeight;
+      const context = output.getContext('2d', { willReadFrequently: true });
+      if (!context) return;
+      context.drawImage(this.bitmap as CanvasImageSource, 0, 0);
+    }
+    if (this.levelsEnabled) this.applyLevelsToCanvas(output);
+    if (this.curvesEnabled) this.applyCurvesToCanvas(output);
+    this.applyAdjustmentsToCanvas(output);
+    this.restoringUndo = true;
+    try {
+      this.resetDetailAdjustments();
+    } finally {
+      this.restoringUndo = false;
+    }
+    this.clearAllLivePreviews();
+    const hadSource = hasComposePreview && Boolean(this.composeSource);
+    this.setImage(output, output.width, output.height, `${this.currentBaseName()}_applied.png`, '', output.width * output.height * 4, {
+      preserveTransform: true,
+      preservePath: true,
+      skipNormalDetect: true,
+      undoSnapshot: snapshot
+    });
+    if (hadSource) this.clearComposeSource();
+    this.callbacks.toast('已应用调整后的图片', 'success');
   }
 
   private async exportCompose(): Promise<void> {
