@@ -1774,6 +1774,9 @@ export class ModelView {
           : this.element.querySelector('.material-panel');
         if (!panel) return;
         const stuck = panel.classList.toggle('wall-stuck');
+        // 收纳模式：贴壁后视图占用面板让出的空间，面板本身只留墙边一条。
+        const body = this.element.querySelector('.model-body');
+        body?.classList.toggle(target === 'model' ? 'model-panel-stuck' : 'material-panel-stuck', stuck);
         button.classList.toggle('active', stuck);
         button.textContent = stuck ? '取消贴壁' : '贴壁';
         button.title = stuck ? '取消贴壁' : '贴壁';
@@ -1786,6 +1789,7 @@ export class ModelView {
       });
     });
     this.controls.addEventListener('change', () => this.updateViewCubeActive());
+    this.updateViewCubeActive();
   }
 
   private async loadOfficialModelList(): Promise<void> {
@@ -4427,6 +4431,16 @@ export class ModelView {
     if (ax >= ay && ax >= az && ax > 0.72) face = direction.x > 0 ? 'right' : 'left';
     else if (ay >= ax && ay >= az && ay > 0.72) face = direction.y > 0 ? 'top' : 'bottom';
     else if (az >= ax && az >= ay && az > 0.72) face = direction.z > 0 ? 'front' : 'back';
+    // Rotate the orientation cube with the camera so the visible face always
+    // matches the current view direction.
+    const cube = this.element.querySelector<HTMLElement>('.view-cube-inner');
+    if (cube) {
+      const azimuth = Math.atan2(direction.x, direction.z);
+      const elevation = Math.asin(Math.max(-1, Math.min(1, direction.y)));
+      const yaw = -azimuth * 180 / Math.PI;
+      const pitch = -elevation * 180 / Math.PI;
+      cube.style.transform = `rotateX(${pitch.toFixed(2)}deg) rotateY(${yaw.toFixed(2)}deg)`;
+    }
     this.element.querySelectorAll<HTMLElement>('[data-view-face]').forEach((button) => {
       button.classList.toggle('active', button.dataset.viewFace === face);
     });

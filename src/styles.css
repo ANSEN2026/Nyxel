@@ -3253,9 +3253,20 @@ label {
 .model-body {
   --material-panel-width: 316px;
   --model-scene-panel-width: 238px;
-  padding-right: var(--material-panel-width);
-  padding-left: var(--model-scene-panel-width);
+  --material-reserve: var(--material-panel-width);
+  --model-scene-reserve: var(--model-scene-panel-width);
+  padding-right: var(--material-reserve);
+  padding-left: var(--model-scene-reserve);
   background: radial-gradient(circle at 50% 35%, #1a1a1a 0%, #101010 68%);
+}
+
+/* 贴壁 = 收纳模式：面板缩成墙边一小条，三维视图占用释放出来的空间。 */
+.model-body.model-panel-stuck {
+  --model-scene-reserve: 26px;
+}
+
+.model-body.material-panel-stuck {
+  --material-reserve: 26px;
 }
 
 .model-view.uv-mode .model-body {
@@ -3274,8 +3285,8 @@ label {
 }
 
 .model-view:not(.uv-mode) .model-body > .view-empty {
-  right: var(--material-panel-width);
-  left: var(--model-scene-panel-width);
+  right: var(--material-reserve);
+  left: var(--model-scene-reserve);
 }
 
 .model-scene-panel {
@@ -3380,7 +3391,7 @@ label {
   top: 0;
   right: 0;
   bottom: 0;
-  z-index: 20;
+  z-index: 26;
   width: var(--material-panel-width);
   display: flex;
   flex-direction: column;
@@ -3572,6 +3583,22 @@ label {
   transform: translateX(0);
 }
 
+/* 收纳状态下只露出墙边标签，避免面板控件残留在窄条里。 */
+.model-scene-panel.wall-stuck > *,
+.material-panel.wall-stuck > * {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+.model-scene-panel.wall-stuck:hover > *,
+.model-scene-panel.wall-stuck:focus-within > *,
+.material-panel.wall-stuck:hover > *,
+.material-panel.wall-stuck:focus-within > * {
+  opacity: 1;
+  pointer-events: auto;
+}
+
 .model-scene-panel.wall-stuck::after,
 .material-panel.wall-stuck::after {
   position: absolute;
@@ -3606,12 +3633,24 @@ label {
 .view-cube {
   position: absolute;
   top: 12px;
-  right: calc(var(--material-panel-width) + 14px);
+  right: calc(var(--material-reserve) + 14px);
   z-index: 24;
   width: 92px;
   height: 112px;
   perspective: 420px;
   pointer-events: none;
+  transition: right 0.18s ease;
+}
+
+/* 材质栏从墙边展开时，把视角方块让到面板左侧，避免叠在材质栏上。 */
+.material-panel.wall-stuck:hover ~ .view-cube,
+.material-panel.wall-stuck:focus-within ~ .view-cube {
+  right: calc(var(--material-panel-width) + 14px);
+}
+
+.material-panel.wall-stuck:hover ~ .light-panel,
+.material-panel.wall-stuck:focus-within ~ .light-panel {
+  right: calc(var(--material-panel-width) + 12px);
 }
 
 .view-cube-inner {
@@ -3876,7 +3915,7 @@ label {
 
 .model-view:not(.uv-mode) .model-stats,
 .model-view:not(.uv-mode) .model-warning {
-  right: calc(var(--material-panel-width) + 12px);
+  right: calc(var(--material-reserve) + 12px);
 }
 
 .model-marquee {
@@ -4101,8 +4140,8 @@ label {
 
 .model-warning {
   position: absolute;
-  left: calc(var(--model-scene-panel-width) + 12px);
-  right: calc(var(--material-panel-width) + 12px);
+  left: calc(var(--model-scene-reserve) + 12px);
+  right: calc(var(--material-reserve) + 12px);
   top: 12px;
   padding: 9px 12px;
   border: 1px solid rgba(251, 191, 36, 0.4);
@@ -4175,7 +4214,7 @@ label {
 
 .light-panel {
   position: absolute;
-  right: calc(var(--material-panel-width, 316px) + 12px);
+  right: calc(var(--material-reserve, 316px) + 12px);
   top: 12px;
   z-index: 25;
   width: 190px;

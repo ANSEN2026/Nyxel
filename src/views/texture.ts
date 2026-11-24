@@ -1194,7 +1194,7 @@ export class TextureView {
               </div>
               <div class="compose-row" id="compose-color-row">
                 <span class="compose-label">底色</span>
-                <input id="compose-key" type="color" value="#ffffff">
+                <input id="compose-key" type="color" value="#000000">
                 <button data-compose-pick title="从预览拾取底色">拾取</button>
                 <label class="compose-inline">容差
                   <input id="compose-tolerance" type="range" min="0" max="128" step="1" value="18">
