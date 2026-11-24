@@ -3487,6 +3487,27 @@ export class TextureView {
       this.callbacks.toast('请先打开一张贴图', 'info');
       return;
     }
+    // If an AI/tool module is previewing on the left, reuse its own Apply
+    // action so the full-resolution result is committed and inherited by
+    // the other modules.
+    const moduleApply: Record<string, string> = {
+      edge: '[data-edge-apply]',
+      tile: '[data-tile-apply]',
+      dispersion: '[data-dispersion-apply]',
+      gradient: '[data-gradient-apply]',
+      path: '[data-path-apply]',
+      cutout: '[data-ai-cut]',
+      normal: '[data-ai-normal-generate]',
+      sequence: '[data-ai-seq-apply]'
+    };
+    const owner = this.livePreviewOwner;
+    if (owner && moduleApply[owner]) {
+      const button = this.element.querySelector<HTMLButtonElement>(moduleApply[owner]);
+      if (button && !button.disabled) {
+        button.click();
+        return;
+      }
+    }
     const hasDetailAdjustments = this.levelsEnabled || this.curvesEnabled ||
       this.invertEnabled || this.grayscaleEnabled ||
       this.brightnessValue !== 0 || this.contrastValue !== 0 ||
@@ -6459,7 +6480,7 @@ export class TextureView {
 
   private clearLivePreview(owner?: string): void {
     if (owner && this.livePreviewOwner !== owner) return;
-    if (!owner) this.livePreviewOwner = null;
+    this.livePreviewOwner = null;
     this.setLivePreviewCanvas(null);
   }
 
