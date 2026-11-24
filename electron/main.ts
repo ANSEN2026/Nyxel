@@ -2121,6 +2121,7 @@ interface OcrTextResult {
   text?: string;
   language?: string;
   error?: string;
+  scale?: number;
 }
 
 function tidyOcrText(value: string): string {
@@ -2133,18 +2134,49 @@ function tidyOcrText(value: string): string {
   return text.replace(/[ \t]+\n/g, '\n').trim();
 }
 
-async function runWindowsOcr(dataUrl: string): Promise<OcrTextResult> {
+function ocrScaleFor(width: number, height: number): number {
+  const maxSide = Math.max(width, height);
+  let scale = 2;
+  if (maxSide > 0 && maxSide <= 120) scale = 4;
+  else if (maxSide <= 320) scale = 3;
+  while (scale > 1 && maxSide * scale > 4096) scale -= 1;
+  return scale;
+}
+
+function ocrScaleCandidates(primary: number, width: number, height: number): number[] {
+  const maxSide = Math.max(width, height);
+  let alternative = 1;
+  if (primary >= 4) alternative = 3;
+  else if (primary === 3) alternative = maxSide * 4 <= 4096 ? 4 : 2;
+  else if (primary === 2) alternative = maxSide * 3 <= 4096 ? 3 : 1;
+  else alternative = maxSide * 2 <= 4096 ? 2 : 1;
+  return alternative === primary ? [primary] : [primary, alternative];
+}
+
+function resizeOcrImage(buffer: Buffer, scale: number): Buffer {
+  if (scale <= 1) return buffer;
+  const image = nativeImage.createFromBuffer(buffer);
+  if (image.isEmpty()) return buffer;
+  const size = image.getSize();
+  const resized = image.resize({
+    width: Math.max(1, Math.round(size.width * scale)),
+    height: Math.max(1, Math.round(size.height * scale)),
+    quality: 'best'
+  });
+  return resized.isEmpty() ? buffer : resized.toPNG();
+}
+
+async function runOcrPass(buffer: Buffer, scale: number): Promise<OcrTextResult> {
   let workDir = '';
   try {
-    const buffer = dataUrlToPngBuffer(dataUrl);
     workDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'nyxel-ocr-'));
     const imagePath = path.join(workDir, 'image.png');
     const scriptPath = path.join(workDir, 'ocr.ps1');
     const outputPath = path.join(workDir, 'result.json');
-    await fs.promises.writeFile(imagePath, buffer);
+    await fs.promises.writeFile(imagePath, resizeOcrImage(buffer, scale));
     const scriptSource = await fs.promises.readFile(path.join(__dirname, '..', 'electron', 'ocr.ps1'), 'utf8');
     await fs.promises.writeFile(scriptPath, scriptSource, 'utf8');
-    const result = await new Promise<OcrTextResult>((resolve) => {
+    return await new Promise<OcrTextResult>((resolve) => {
       const child = spawn('powershell.exe', [
         '-NoProfile',
         '-NonInteractive',
@@ -2171,7 +2203,7 @@ async function runWindowsOcr(dataUrl: string): Promise<OcrTextResult> {
           // ignore
         }
         finish({ ok: false, error: 'OCR_TIMEOUT' });
-      }, 45000);
+      }, 30000);
       child.stderr?.on('data', (chunk) => {
         if (stderr.length < 4000) stderr += chunk.toString();
       });
@@ -2189,12 +2221,6 @@ async function runWindowsOcr(dataUrl: string): Promise<OcrTextResult> {
         }
       });
     });
-    if (result.ok && typeof result.text === 'string') {
-      const text = tidyOcrText(result.text);
-      if (!text) return { ok: false, error: 'NO_TEXT' };
-      return { ok: true, text, language: result.language };
-    }
-    return result;
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
   } finally {
@@ -2208,7 +2234,48 @@ async function runWindowsOcr(dataUrl: string): Promise<OcrTextResult> {
   }
 }
 
+function scoreOcrText(text: string): number {
+  const latin = (text.match(/[A-Za-z0-9]/g) ?? []).length;
+  const cjk = (text.match(/[㐀-鿿]/g) ?? []).length;
+  const latinDominant = latin >= Math.max(1, cjk) * 3;
+  return latin + cjk - (latinDominant ? cjk * 4 : 0);
+}
+
+async function runWindowsOcr(dataUrl: string): Promise<OcrTextResult> {
+  try {
+    const buffer = dataUrlToPngBuffer(dataUrl);
+    const source = nativeImage.createFromBuffer(buffer);
+    const size = source.isEmpty() ? { width: 0, height: 0 } : source.getSize();
+    const scales = ocrScaleCandidates(ocrScaleFor(size.width, size.height), size.width, size.height);
+    let failure: OcrTextResult = { ok: false, error: 'NO_TEXT' };
+    let best: OcrTextResult | null = null;
+    let bestScore = Number.NEGATIVE_INFINITY;
+    for (const scale of scales) {
+      const result = await runOcrPass(buffer, scale);
+      if (result.ok && typeof result.text === 'string') {
+        const text = tidyOcrText(result.text);
+        if (text.replace(/\s/g, '').length > 0) {
+          const score = scoreOcrText(text);
+          if (!best || score > bestScore) {
+            best = { ok: true, text, language: result.language, scale };
+            bestScore = score;
+          }
+        } else {
+          failure = { ok: false, error: 'NO_TEXT' };
+        }
+        continue;
+      }
+      failure = result;
+      if (result.error !== 'NO_TEXT') break;
+    }
+    return best ?? failure;
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 const TRANSLATE_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+let googleTranslateCooldownUntil = 0;
 
 function chunkTextByChars(text: string, maxChars: number): string[] {
   const chunks: string[] = [];
@@ -2284,43 +2351,103 @@ async function translateWithGoogle(text: string, target: string): Promise<{ ok: 
 function detectTranslationSource(text: string): 'zh-CN' | 'en' {
   const cjk = (text.match(/[㐀-鿿]/g) ?? []).length;
   const latin = (text.match(/[A-Za-z]/g) ?? []).length;
-  return cjk >= Math.max(1, Math.round(latin * 0.4)) ? 'zh-CN' : 'en';
+  return cjk > latin ? 'zh-CN' : 'en';
+}
+
+function sameTranslatedText(left: string, right: string): boolean {
+  const normalize = (value: string): string => value.replace(/\s+/g, ' ').trim().toLowerCase();
+  return normalize(left) === normalize(right);
+}
+
+function translationLooksUntranslated(value: string, target: string): boolean {
+  const cjk = (value.match(/[㐀-鿿]/g) ?? []).length;
+  const latin = (value.match(/[A-Za-z]/g) ?? []).length;
+  const words = (value.match(/[A-Za-z]{2,}/g) ?? []).length;
+  if (target === 'zh-CN') return latin >= 6 && words >= 2 && latin > cjk * 3;
+  if (target === 'en') return cjk >= 2 && cjk > latin * 3;
+  return false;
+}
+
+function cleanLatinQuery(value: string): string {
+  return value
+    .replace(/[\u3000-\u303F\uFF00-\uFFEF\u3400-\u9FFF\uF900-\uFAFF]/g, ' ')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/ *\n */g, '\n')
+    .trim();
+}
+
+async function requestMyMemory(query: string, langpair: string): Promise<{ ok: boolean; text?: string; error?: string }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  try {
+    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(query)}&langpair=${encodeURIComponent(langpair)}`;
+    const response = await net.fetch(url, {
+      headers: { 'User-Agent': TRANSLATE_USER_AGENT },
+      signal: controller.signal
+    });
+    if (!response.ok) return { ok: false, error: `MYMEMORY_HTTP_${response.status}` };
+    const data = await response.json() as {
+      responseStatus?: number | string;
+      responseData?: { translatedText?: string };
+    };
+    const status = Number(data?.responseStatus ?? 0);
+    if (Number.isFinite(status) && status !== 200) {
+      return { ok: false, error: status === 403 ? 'MYMEMORY_QUOTA' : `MYMEMORY_HTTP_${status}` };
+    }
+    const translated = data?.responseData?.translatedText;
+    if (!translated) return { ok: false, error: 'MYMEMORY_EMPTY' };
+    if (/MYMEMORY WARNING|YOU USED ALL AVAILABLE FREE TRANSLATIONS|QUERY LENGTH LIMIT|INVALID LANGUAGE PAIR|PLEASE SELECT TWO DISTINCT LANGUAGES/i.test(translated)) {
+      return { ok: false, error: 'MYMEMORY_QUOTA' };
+    }
+    return { ok: true, text: decodeTranslationEntities(translated) };
+  } catch (error) {
+    const message = error instanceof Error
+      ? error.name === 'AbortError' ? 'MYMEMORY_TIMEOUT' : error.message
+      : String(error);
+    return { ok: false, error: message };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function translateWithMyMemory(text: string, target: string): Promise<{ ok: boolean; text?: string; error?: string }> {
   const source = detectTranslationSource(text);
+  if (source === target) return { ok: true, text };
   const langpair = `${source}|${target}`;
   const chunks = chunkTextByBytes(text, 460);
   const parts: string[] = [];
   for (const chunk of chunks) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12000);
-    try {
-      const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(chunk)}&langpair=${encodeURIComponent(langpair)}`;
-      const response = await net.fetch(url, {
-        headers: { 'User-Agent': TRANSLATE_USER_AGENT },
-        signal: controller.signal
-      });
-      if (!response.ok) return { ok: false, error: `MYMEMORY_HTTP_${response.status}` };
-      const data = await response.json() as { responseStatus?: number; responseData?: { translatedText?: string } };
-      const translated = data?.responseData?.translatedText;
-      if (!translated) return { ok: false, error: 'MYMEMORY_EMPTY' };
-      parts.push(decodeTranslationEntities(translated));
-    } catch (error) {
-      const message = error instanceof Error
-        ? error.name === 'AbortError' ? 'MYMEMORY_TIMEOUT' : error.message
-        : String(error);
-      return { ok: false, error: message };
-    } finally {
-      clearTimeout(timer);
+    const result = await requestMyMemory(chunk, langpair);
+    if (!result.ok) return result;
+    let translated = result.text ?? '';
+    const untranslated = sameTranslatedText(translated, chunk) || translationLooksUntranslated(translated, target);
+    if (source === 'en' && untranslated) {
+      const cleaned = cleanLatinQuery(chunk);
+      if (cleaned && cleaned !== chunk) {
+        const retry = await requestMyMemory(cleaned, langpair);
+        if (retry.ok && retry.text && !translationLooksUntranslated(retry.text, target)) {
+          translated = retry.text;
+        }
+      }
     }
+    if (translationLooksUntranslated(translated, target)) {
+      return { ok: false, error: 'MYMEMORY_NO_TRANSLATION' };
+    }
+    parts.push(translated);
   }
   return { ok: true, text: parts.join('\n') };
 }
 
 async function translateOcrText(text: string, target: string): Promise<{ ok: boolean; text?: string; provider?: string; error?: string }> {
-  const google = await translateWithGoogle(text, target);
-  if (google.ok) return { ok: true, text: google.text, provider: 'google' };
+  let google: { ok: boolean; text?: string; error?: string } = { ok: false, error: 'GOOGLE_COOLDOWN' };
+  if (Date.now() >= googleTranslateCooldownUntil) {
+    google = await translateWithGoogle(text, target);
+    if (google.ok) return { ok: true, text: google.text, provider: 'google' };
+    const error = google.error ?? '';
+    if (error === 'GOOGLE_TIMEOUT' || /fetch failed|ECONN|ENOTFOUND|ETIMEDOUT|network/i.test(error)) {
+      googleTranslateCooldownUntil = Date.now() + 10 * 60 * 1000;
+    }
+  }
   const fallback = await translateWithMyMemory(text, target);
   if (fallback.ok) return { ok: true, text: fallback.text, provider: 'mymemory' };
   return { ok: false, error: fallback.error || google.error || 'TRANSLATE_FAILED' };
