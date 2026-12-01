@@ -398,7 +398,6 @@ export class ModelView {
   private uvMeshCount = 0;
   private uvDataBuilt = false;
   private uvSelectMode: 'face' | 'edge' = 'face';
-  private uvToolkitOpen = false;
   private selectedUv: UvTriangle | null = null;
   private selectedUvTriangles: UvTriangle[] = [];
   private selectedUvEdges: UvEdge[] = [];
@@ -442,7 +441,6 @@ export class ModelView {
             <input type="checkbox" id="uv-rulers-toggle" checked>
             <span>标尺</span>
           </label>
-          <button data-action="uv-toolkit" class="uv-toolkit-toggle">UV 工具</button>
           <button data-action="uv-tiles" id="uv-tiles">2×2</button>
           <button data-action="uv-overlap">重叠检测</button>
         </span>
@@ -666,7 +664,6 @@ export class ModelView {
               <strong>UV 工具</strong>
               <span>UV TOOLKIT</span>
             </div>
-            <button type="button" data-uv-toolkit-close title="关闭">×</button>
           </div>
           <div class="material-panel-body uv-toolkit-body">
             <section class="material-group">
@@ -675,7 +672,7 @@ export class ModelView {
                 <button type="button" data-uv-select="face" class="active">面</button>
                 <button type="button" data-uv-select="edge">UV 边</button>
               </div>
-              <div class="material-hint">右键 UV 打开 / 关闭此栏。未选面或边时，变换作用于整个模型。</div>
+              <div class="material-hint">UV 工具常驻右侧。未选面或边时，变换作用于整个模型。</div>
             </section>
             <section class="material-group">
               <div class="material-group-title">变换</div>
@@ -1239,12 +1236,6 @@ export class ModelView {
       this.uvRulersVisible = this.uvRulersToggle.checked;
       this.uvRulers.classList.toggle('hide-scales', !this.uvRulersVisible);
     });
-    this.element.querySelector('[data-action="uv-toolkit"]')?.addEventListener('click', () => {
-      this.setUvToolkitOpen(!this.uvToolkitOpen);
-    });
-    this.uvToolkit.querySelector('[data-uv-toolkit-close]')?.addEventListener('click', () => {
-      this.setUvToolkitOpen(false);
-    });
     this.uvToolkit.querySelectorAll<HTMLElement>('[data-uv-select]').forEach((button) => {
       button.addEventListener('click', () => {
         const mode = button.dataset.uvSelect === 'edge' ? 'edge' : 'face';
@@ -1335,9 +1326,6 @@ export class ModelView {
 
     this.canvas.addEventListener('contextmenu', (event) => {
       event.preventDefault();
-      if (this.mode === 'uv' && !event.altKey) {
-        this.setUvToolkitOpen(!this.uvToolkitOpen);
-      }
     });
 
     this.canvas.addEventListener('wheel', (event) => {
@@ -3914,7 +3902,6 @@ export class ModelView {
     if (this.mode === mode) return;
     this.mode = mode;
     this.element.classList.toggle('uv-mode', mode === 'uv');
-    this.element.classList.toggle('uv-toolkit-open', mode === 'uv' && this.uvToolkitOpen);
     this.uvGridLines.visible = mode === 'uv';
     this.controls.enabled = mode === '3d' && this.altHeld;
     this.syncTransformGizmo();
@@ -4438,15 +4425,6 @@ export class ModelView {
       this.uvHudOverlap.textContent = `重叠 ${ratio.toFixed(2)}% · UV 覆盖 ${coverage.toFixed(1)}%`;
     } else {
       this.uvHudOverlap.textContent = '';
-    }
-  }
-
-  private setUvToolkitOpen(open: boolean): void {
-    this.uvToolkitOpen = open;
-    this.element.classList.toggle('uv-toolkit-open', open && this.mode === 'uv');
-    this.element.querySelector('[data-action="uv-toolkit"]')?.classList.toggle('active', open);
-    if (this.mode === 'uv') {
-      requestAnimationFrame(() => this.resize());
     }
   }
 

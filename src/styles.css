@@ -3270,12 +3270,8 @@ label {
 }
 
 .model-view.uv-mode .model-body {
-  padding-right: 0;
-  padding-left: 0;
-}
-
-.model-view.uv-mode.uv-toolkit-open .model-body {
   padding-right: 286px;
+  padding-left: 0;
 }
 
 .model-view.uv-mode .material-panel,
@@ -3297,7 +3293,7 @@ label {
   background: var(--panel);
 }
 
-.model-view.uv-mode.uv-toolkit-open .uv-toolkit {
+.model-view.uv-mode .uv-toolkit {
   display: flex;
 }
 
