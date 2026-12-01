@@ -417,33 +417,55 @@ export class ModelView {
         </div>
         <button class="primary" data-action="open">打开 FBX</button>
         <button data-action="save-library" title="把当前模型保存到「模型记录」">存入模型库</button>
-        <button data-action="clear-models">清空模型</button>
-        <button data-action="fit" id="model-fit">Fit View</button>
+        <details class="toolbar-menu" data-3d-only>
+          <summary>更多</summary>
+          <div class="toolbar-menu-pop">
+            <button type="button" data-action="texture">外部贴图…</button>
+            <button type="button" data-action="light-panel">光照角度…</button>
+            <div class="toolbar-menu-sep"></div>
+            <button type="button" class="menu-danger" data-action="clear-models">清空模型</button>
+          </div>
+        </details>
         <span class="toolbar-sep"></span>
-        <div class="segmented" data-group="up" data-3d-only>
-          <button data-up="y" class="active">Y-up</button>
-          <button data-up="z">Z-up</button>
-        </div>
-        <label class="muted" data-3d-only><input type="checkbox" id="ref-cube"> 参考方块</label>
-        <label class="muted" data-3d-only><input type="checkbox" id="lighting" checked> 光照</label>
-        <button data-action="light-panel" data-3d-only>光照角度</button>
-        <button data-action="texture" data-3d-only>外部贴图</button>
-        <label class="muted" data-3d-only><input type="checkbox" id="wrap"> Wrap</label>
+        <button data-action="fit" id="model-fit">Fit View</button>
+        <details class="toolbar-menu" data-3d-only>
+          <summary>视图</summary>
+          <div class="toolbar-menu-pop">
+            <div class="toolbar-menu-title">上轴</div>
+            <div class="segmented toolbar-menu-segment" data-group="up">
+              <button type="button" data-up="y" class="active">Y-up</button>
+              <button type="button" data-up="z">Z-up</button>
+            </div>
+            <div class="toolbar-menu-sep"></div>
+            <label class="toolbar-menu-check"><input type="checkbox" id="ref-cube"> 参考方块</label>
+            <label class="toolbar-menu-check"><input type="checkbox" id="lighting" checked> 光照</label>
+            <label class="toolbar-menu-check"><input type="checkbox" id="wrap"> Wrap</label>
+          </div>
+        </details>
+        <details class="toolbar-menu" data-uv-only>
+          <summary>UV 显示</summary>
+          <div class="toolbar-menu-pop">
+            <label class="toolbar-menu-row">
+              <span>通道</span>
+              <select id="uv-channel" title="UV 通道"></select>
+            </label>
+            <label class="toolbar-menu-row">
+              <span>背景</span>
+              <select id="uv-bg" title="UV 背景">
+                <option value="checker">棋盘格</option>
+                <option value="solid">纯色</option>
+                <option value="texture">当前贴图</option>
+              </select>
+            </label>
+            <label class="toolbar-menu-check"><input type="checkbox" id="uv-rulers-toggle" checked> 显示 UV 标尺</label>
+            <div class="toolbar-menu-sep"></div>
+            <div class="toolbar-menu-actions">
+              <button type="button" data-action="uv-tiles" id="uv-tiles">2×2</button>
+              <button type="button" data-action="uv-overlap">重叠检测</button>
+            </div>
+          </div>
+        </details>
         <span class="spacer"></span>
-        <span class="uv-controls" data-uv-only>
-          <select id="uv-channel" title="UV 通道"></select>
-          <select id="uv-bg" title="UV 背景">
-            <option value="checker">棋盘格</option>
-            <option value="solid">纯色</option>
-            <option value="texture">当前贴图</option>
-          </select>
-          <label class="uv-toggle" title="显示 / 隐藏 UV 标尺">
-            <input type="checkbox" id="uv-rulers-toggle" checked>
-            <span>标尺</span>
-          </label>
-          <button data-action="uv-tiles" id="uv-tiles">2×2</button>
-          <button data-action="uv-overlap">重叠检测</button>
-        </span>
         <span class="muted" id="model-file-label">未加载</span>
       </div>
       <div class="view-body model-body">
@@ -1114,7 +1136,33 @@ export class ModelView {
     this.fitUv();
   }
 
+  private bindToolbarMenus(): void {
+    const menus = Array.from(this.element.querySelectorAll<HTMLDetailsElement>('.toolbar-menu'));
+    if (menus.length === 0) return;
+    const closeMenus = (except?: HTMLDetailsElement): void => {
+      for (const menu of menus) {
+        if (menu !== except) menu.open = false;
+      }
+    };
+    document.addEventListener('click', (event) => {
+      const target = event.target as HTMLElement | null;
+      const owner = target?.closest<HTMLDetailsElement>('.toolbar-menu') ?? null;
+      closeMenus(owner ?? undefined);
+      if (owner && target?.closest('button')) owner.open = false;
+    });
+    window.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') closeMenus();
+    });
+  }
+
+  private closeToolbarMenus(): void {
+    this.element.querySelectorAll<HTMLDetailsElement>('.toolbar-menu[open]').forEach((menu) => {
+      menu.open = false;
+    });
+  }
+
   private bindEvents(): void {
+    this.bindToolbarMenus();
     this.element.querySelector('[data-action="open"]')?.addEventListener('click', () => void this.pickOpen());
     this.element.querySelector('[data-action="save-library"]')?.addEventListener('click', () => void this.saveToLibrary());
     this.element.querySelector('[data-action="clear-models"]')?.addEventListener('click', () => {
@@ -3901,6 +3949,7 @@ export class ModelView {
     }
     if (this.mode === mode) return;
     this.mode = mode;
+    this.closeToolbarMenus();
     this.element.classList.toggle('uv-mode', mode === 'uv');
     this.uvGridLines.visible = mode === 'uv';
     this.controls.enabled = mode === '3d' && this.altHeld;

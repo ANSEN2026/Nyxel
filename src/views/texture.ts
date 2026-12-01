@@ -532,7 +532,7 @@ export class TextureView {
     this.element.className = 'view texture-view';
     this.element.innerHTML = `
       <div class="view-toolbar texture-actionbar">
-        <button class="primary" data-action="open">打开贴图</button>
+        <button data-action="open">打开贴图</button>
         <span class="spacer"></span>
         <button data-action="ai" title="AI 超分">超分</button>
         <button data-action="export" title="导出 PNG">导出</button>
