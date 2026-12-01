@@ -1,4 +1,4 @@
-export type ViewName = 'home' | 'texture' | 'model' | 'color' | 'gallery' | 'textures' | 'video' | 'videos' | 'draw' | 'download' | 'notes';
+export type ViewName = 'home' | 'texture' | 'model' | 'color' | 'gallery' | 'textures' | 'models' | 'video' | 'videos' | 'draw' | 'download' | 'notes';
 export type Theme = 'dark' | 'light' | 'system';
 export type UpdateChannel = 'stable' | 'beta';
 
@@ -191,6 +191,7 @@ export interface LibraryInfo {
   root: string;
   galleryDir: string;
   texturesDir: string;
+  modelsDir: string;
   videosDir: string;
 }
 
@@ -387,10 +388,21 @@ export interface NyxelApi {
     info: () => Promise<LibraryInfo>;
     gallery: () => Promise<LibraryGallery>;
     textures: (folder: string) => Promise<LibraryTextures>;
+    models: (folder: string) => Promise<LibraryTextures>;
     createFolder: (parent: string, name: string) => Promise<{ ok: boolean; path?: string; error?: string }>;
+    createModelFolder: (parent: string, name: string) => Promise<{ ok: boolean; path?: string; error?: string }>;
     importTextures: (folder: string) => Promise<{ ok: boolean; imported?: number; cancelled?: boolean; error?: string }>;
+    importModels: (folder: string) => Promise<{ ok: boolean; imported?: number; cancelled?: boolean; error?: string }>;
     importDroppedTextures: (paths: string[], folder: string) => Promise<{ ok: boolean; imported?: number; folders?: number; skipped?: number; error?: string }>;
+    importDroppedModels: (paths: string[], folder: string) => Promise<{ ok: boolean; imported?: number; folders?: number; skipped?: number; error?: string }>;
     moveImage: (filePath: string, folder: string) => Promise<{ ok: boolean; path?: string; moved?: boolean; error?: string }>;
+    moveModel: (filePath: string, folder: string) => Promise<{ ok: boolean; path?: string; moved?: boolean; error?: string }>;
+    moveModelFolder: (source: string, targetParent: string) => Promise<{ ok: boolean; path?: string; error?: string }>;
+    setModelFolderColor: (folder: string, color: string | null) => Promise<{ ok: boolean; error?: string }>;
+    deleteModelFolder: (folder: string) => Promise<{ ok: boolean; error?: string }>;
+    openModelFolder: (folder: string) => Promise<{ ok: boolean; error?: string }>;
+    showModelFolder: (folder: string) => Promise<void>;
+    saveModel: (filePath: string, folder?: string) => Promise<{ ok: boolean; path?: string; imported?: boolean; error?: string }>;
     getPathForFile: (file: File) => string;
     videos: () => Promise<LibraryVideos>;
     importVideos: () => Promise<{ ok: boolean; imported?: number; cancelled?: boolean; error?: string }>;

@@ -386,6 +386,7 @@ export class ModelView {
           <button data-mode="uv">UV</button>
         </div>
         <button class="primary" data-action="open">打开 FBX</button>
+        <button data-action="save-library" title="把当前模型保存到「模型记录」">存入模型库</button>
         <button data-action="clear-models">清空模型</button>
         <button data-action="fit" id="model-fit">Fit View</button>
         <span class="toolbar-sep"></span>
@@ -964,6 +965,7 @@ export class ModelView {
 
   private bindEvents(): void {
     this.element.querySelector('[data-action="open"]')?.addEventListener('click', () => void this.pickOpen());
+    this.element.querySelector('[data-action="save-library"]')?.addEventListener('click', () => void this.saveToLibrary());
     this.element.querySelector('[data-action="clear-models"]')?.addEventListener('click', () => {
       this.disposeModel();
       this.emptyState.classList.remove('hidden');
@@ -1355,6 +1357,30 @@ export class ModelView {
   private async pickOpen(): Promise<void> {
     const filePath = await window.nyxel.dialog.openModel();
     if (filePath) await this.loadPath(filePath);
+  }
+
+  private async saveToLibrary(): Promise<void> {
+    const entry = this.modelEntries.find((item) => item.id === this.activeModelId)
+      ?? this.modelEntries.find((item) => item.id === this.selectedModelId)
+      ?? this.modelEntries[0];
+    if (!entry) {
+      this.callbacks.toast('请先打开一个 FBX 模型', 'info');
+      return;
+    }
+    if (!entry.filePath) {
+      this.callbacks.toast('这个模型是从窗口拖入的，请用「打开 FBX」重新打开后再存入模型库', 'info');
+      return;
+    }
+    try {
+      const result = await window.nyxel.library.saveModel(entry.filePath);
+      if (!result.ok) {
+        this.callbacks.toast(`保存失败：${result.error ?? '未知错误'}`, 'error');
+        return;
+      }
+      this.callbacks.toast(result.imported ? '已存入模型记录' : '模型已经在模型记录中', 'success');
+    } catch (error) {
+      this.callbacks.toast(`保存失败：${error instanceof Error ? error.message : String(error)}`, 'error');
+    }
   }
 
   private async pickTexture(): Promise<void> {

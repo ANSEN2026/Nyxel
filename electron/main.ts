@@ -592,6 +592,7 @@ function dataUrlToPngBuffer(dataUrl: string): Buffer {
 
 const LIBRARY_IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif', '.tga']);
 const LIBRARY_VIDEO_EXTS = new Set(['.mp4', '.mov', '.mkv', '.avi', '.webm', '.m4v', '.ts', '.flv', '.wmv']);
+const LIBRARY_MODEL_EXTS = new Set(['.fbx']);
 const libraryThumbnailCache = new Map<string, { mtimeMs: number; dataUrl?: string }>();
 
 protocol.registerSchemesAsPrivileged([
@@ -633,6 +634,10 @@ function libraryMetaDir(): string {
 
 function folderColorsFile(): string {
   return path.join(libraryMetaDir(), 'folder-colors.json');
+}
+
+function modelFolderColorsFile(): string {
+  return path.join(libraryMetaDir(), 'model-folder-colors.json');
 }
 
 async function ensureLibraryDirs(): Promise<void> {
@@ -753,9 +758,13 @@ function isLibraryVideo(fileName: string): boolean {
   return LIBRARY_VIDEO_EXTS.has(path.extname(fileName).toLowerCase());
 }
 
-async function readFolderColors(): Promise<Record<string, string>> {
+function isLibraryModel(fileName: string): boolean {
+  return LIBRARY_MODEL_EXTS.has(path.extname(fileName).toLowerCase());
+}
+
+async function readColorsFile(filePath: string): Promise<Record<string, string>> {
   try {
-    const raw = await fs.promises.readFile(folderColorsFile(), 'utf8');
+    const raw = await fs.promises.readFile(filePath, 'utf8');
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
     const colors: Record<string, string> = {};
@@ -770,13 +779,29 @@ async function readFolderColors(): Promise<Record<string, string>> {
   }
 }
 
-async function writeFolderColors(colors: Record<string, string>): Promise<void> {
+async function writeColorsFile(filePath: string, colors: Record<string, string>): Promise<void> {
   await ensureLibraryDirs();
   await fs.promises.writeFile(
-    folderColorsFile(),
+    filePath,
     JSON.stringify(colors, null, 2),
     'utf8'
   );
+}
+
+async function readFolderColors(): Promise<Record<string, string>> {
+  return readColorsFile(folderColorsFile());
+}
+
+async function writeFolderColors(colors: Record<string, string>): Promise<void> {
+  return writeColorsFile(folderColorsFile(), colors);
+}
+
+async function readModelFolderColors(): Promise<Record<string, string>> {
+  return readColorsFile(modelFolderColorsFile());
+}
+
+async function writeModelFolderColors(colors: Record<string, string>): Promise<void> {
+  return writeColorsFile(modelFolderColorsFile(), colors);
 }
 
 const MEDIA_MIME_TYPES: Record<string, string> = {
@@ -951,7 +976,11 @@ async function libraryThumbnail(filePath: string, mtimeMs: number): Promise<stri
   }
 }
 
-async function readLibraryFiles(root: string, filePaths: string[]): Promise<Array<{
+async function readLibraryFiles(
+  root: string,
+  filePaths: string[],
+  withThumbnails = true
+): Promise<Array<{
   name: string;
   path: string;
   relative: string;
@@ -968,7 +997,9 @@ async function readLibraryFiles(root: string, filePaths: string[]): Promise<Arra
         relative: toRelative(root, filePath),
         size: stat.size,
         mtime: stat.mtimeMs,
-        thumbnail: await libraryThumbnail(filePath, stat.mtimeMs)
+        thumbnail: withThumbnails && isLibraryImage(filePath)
+          ? await libraryThumbnail(filePath, stat.mtimeMs)
+          : undefined
       };
     } catch {
       return null;
@@ -977,7 +1008,11 @@ async function readLibraryFiles(root: string, filePaths: string[]): Promise<Arra
   return files.filter((file): file is NonNullable<typeof file> => file !== null);
 }
 
-async function walkLibraryFiles(root: string, dir = root): Promise<string[]> {
+async function walkLibraryFiles(
+  root: string,
+  dir = root,
+  isFile: (name: string) => boolean = isLibraryImage
+): Promise<string[]> {
   let entries;
   try {
     entries = await fs.promises.readdir(dir, { withFileTypes: true });
@@ -989,15 +1024,18 @@ async function walkLibraryFiles(root: string, dir = root): Promise<string[]> {
     if (entry.name.startsWith('.')) continue;
     const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      result.push(...await walkLibraryFiles(root, fullPath));
-    } else if (entry.isFile() && isLibraryImage(entry.name)) {
+      result.push(...await walkLibraryFiles(root, fullPath, isFile));
+    } else if (entry.isFile() && isFile(entry.name)) {
       result.push(fullPath);
     }
   }
   return result;
 }
 
-async function countLibraryImages(dir: string): Promise<number> {
+async function countLibraryFiles(
+  dir: string,
+  isFile: (name: string) => boolean = isLibraryImage
+): Promise<number> {
   let entries;
   try {
     entries = await fs.promises.readdir(dir, { withFileTypes: true });
@@ -1008,8 +1046,8 @@ async function countLibraryImages(dir: string): Promise<number> {
   for (const entry of entries) {
     if (entry.name.startsWith('.')) continue;
     const fullPath = path.join(dir, entry.name);
-    if (entry.isDirectory()) count += await countLibraryImages(fullPath);
-    else if (entry.isFile() && isLibraryImage(entry.name)) count += 1;
+    if (entry.isDirectory()) count += await countLibraryFiles(fullPath, isFile);
+    else if (entry.isFile() && isFile(entry.name)) count += 1;
   }
   return count;
 }
@@ -1017,6 +1055,7 @@ async function countLibraryImages(dir: string): Promise<number> {
 async function collectLibraryFolders(
   root: string,
   colors: Record<string, string>,
+  isFile: (name: string) => boolean = isLibraryImage,
   dir = root,
   depth = 0,
   result: Array<{ name: string; relative: string; depth: number; count: number; color?: string }> = []
@@ -1037,10 +1076,10 @@ async function collectLibraryFolders(
       name: entry.name,
       relative,
       depth,
-      count: await countLibraryImages(fullPath),
+      count: await countLibraryFiles(fullPath, isFile),
       color: colors[relative]
     });
-    await collectLibraryFolders(root, colors, fullPath, depth + 1, result);
+    await collectLibraryFolders(root, colors, isFile, fullPath, depth + 1, result);
   }
   return result;
 }
@@ -1096,6 +1135,36 @@ async function listTextures(folder: string): Promise<{
       .map((entry) => path.join(current.target, entry.name))
     : allPaths;
   const files = await readLibraryFiles(root, filePaths);
+  files.sort((left, right) => left.relative.localeCompare(right.relative, 'zh-CN'));
+  return { root, current: current.relative, total: allPaths.length, folders, files };
+}
+
+async function listModels(folder: string): Promise<{
+  root: string;
+  current: string;
+  total: number;
+  folders: Array<{ name: string; relative: string; depth: number; count: number; color?: string }>;
+  files: Array<{
+    name: string;
+    path: string;
+    relative: string;
+    size: number;
+    mtime: number;
+    thumbnail?: string;
+  }>;
+}> {
+  await ensureLibraryDirs();
+  const root = modelsDir();
+  const current = resolveInside(root, folder);
+  const colors = await readModelFolderColors();
+  const folders = await collectLibraryFolders(root, colors, isLibraryModel);
+  const allPaths = await walkLibraryFiles(root, root, isLibraryModel);
+  const filePaths = current.relative
+    ? (await fs.promises.readdir(current.target, { withFileTypes: true }))
+      .filter((entry) => entry.isFile() && isLibraryModel(entry.name))
+      .map((entry) => path.join(current.target, entry.name))
+    : allPaths;
+  const files = await readLibraryFiles(root, filePaths, false);
   files.sort((left, right) => left.relative.localeCompare(right.relative, 'zh-CN'));
   return { root, current: current.relative, total: allPaths.length, folders, files };
 }
@@ -1367,6 +1436,298 @@ async function showLibraryFolder(folder: string): Promise<void> {
   await ensureLibraryDirs();
   const target = resolveInside(texturesDir(), folder);
   shell.showItemInFolder(target.target);
+}
+
+async function createModelFolder(parent: string, name: string): Promise<{ ok: boolean; path?: string; error?: string }> {
+  const clean = String(name ?? '').trim();
+  if (!clean) return { ok: false, error: '文件夹名称不能为空' };
+  if (clean === '.' || clean === '..' || /[\\/:*?"<>|]/.test(clean)) {
+    return { ok: false, error: '文件夹名称包含非法字符' };
+  }
+  await ensureLibraryDirs();
+  const root = modelsDir();
+  const parentDir = resolveInside(root, parent);
+  const target = path.join(parentDir.target, clean);
+  if (!isInside(root, target)) return { ok: false, error: '路径不在模型库内' };
+  try {
+    await fs.promises.mkdir(target);
+    notifyLibraryChanged();
+    return { ok: true, path: toRelative(root, target) };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { ok: false, error: message.includes('EEXIST') ? '同名文件夹已存在' : message };
+  }
+}
+
+async function importLibraryModels(folder: string): Promise<{ ok: boolean; imported?: number; cancelled?: boolean; error?: string }> {
+  await ensureLibraryDirs();
+  const root = modelsDir();
+  const target = resolveInside(root, folder);
+  await fs.promises.mkdir(target.target, { recursive: true });
+  const options: Electron.OpenDialogOptions = {
+    title: '导入模型',
+    properties: ['openFile', 'multiSelections'],
+    filters: [{ name: 'FBX 模型', extensions: ['fbx'] }]
+  };
+  const result = mainWindow
+    ? await dialog.showOpenDialog(mainWindow, options)
+    : await dialog.showOpenDialog(options);
+  if (result.canceled) return { ok: false, cancelled: true };
+  let imported = 0;
+  for (const filePath of result.filePaths) {
+    if (!isLibraryModel(filePath)) continue;
+    const destination = await uniqueFilePath(target.target, path.basename(filePath));
+    await fs.promises.copyFile(filePath, destination);
+    imported += 1;
+  }
+  if (imported) notifyLibraryChanged();
+  return { ok: true, imported };
+}
+
+async function moveModelFolder(source: string, targetParent: string): Promise<{ ok: boolean; path?: string; error?: string }> {
+  await ensureLibraryDirs();
+  const root = modelsDir();
+  const sourceDir = resolveInside(root, source);
+  const parentDir = resolveInside(root, targetParent);
+  if (!sourceDir.relative) return { ok: false, error: '不能移动模型库根目录' };
+  try {
+    const stat = await fs.promises.stat(sourceDir.target);
+    if (!stat.isDirectory()) return { ok: false, error: '只能移动文件夹' };
+  } catch {
+    return { ok: false, error: '文件夹不存在' };
+  }
+  if (parentDir.target === sourceDir.target || isInside(sourceDir.target, parentDir.target)) {
+    return { ok: false, error: '不能把文件夹移动到自身或子文件夹里' };
+  }
+  const target = path.join(parentDir.target, path.basename(sourceDir.target));
+  if (!isInside(root, target)) return { ok: false, error: '路径不在模型库内' };
+  if (path.resolve(target) === path.resolve(sourceDir.target)) {
+    return { ok: true, path: sourceDir.relative };
+  }
+  if (fs.existsSync(target)) return { ok: false, error: '目标文件夹里已经有同名文件夹' };
+  try {
+    await fs.promises.rename(sourceDir.target, target);
+    const nextRelative = toRelative(root, target);
+    const colors = await readModelFolderColors();
+    let changed = false;
+    for (const key of Object.keys(colors)) {
+      if (key === sourceDir.relative || key.startsWith(`${sourceDir.relative}/`)) {
+        colors[`${nextRelative}${key.slice(sourceDir.relative.length)}`] = colors[key];
+        delete colors[key];
+        changed = true;
+      }
+    }
+    if (changed) await writeModelFolderColors(colors);
+    notifyLibraryChanged();
+    return { ok: true, path: nextRelative };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+async function setModelFolderColor(folder: string, color: string | null): Promise<{ ok: boolean; error?: string }> {
+  await ensureLibraryDirs();
+  const root = modelsDir();
+  const target = resolveInside(root, folder);
+  if (!target.relative) return { ok: false, error: '不能给模型库根目录改色' };
+  try {
+    const stat = await fs.promises.stat(target.target);
+    if (!stat.isDirectory()) return { ok: false, error: '只能给文件夹改色' };
+  } catch {
+    return { ok: false, error: '文件夹不存在' };
+  }
+  if (color !== null && !/^#[0-9a-f]{6}$/i.test(color)) {
+    return { ok: false, error: '颜色格式无效' };
+  }
+  const colors = await readModelFolderColors();
+  if (color) colors[target.relative] = color;
+  else delete colors[target.relative];
+  await writeModelFolderColors(colors);
+  notifyLibraryChanged();
+  return { ok: true };
+}
+
+async function deleteModelFolder(folder: string): Promise<{ ok: boolean; error?: string }> {
+  await ensureLibraryDirs();
+  const root = modelsDir();
+  const target = resolveInside(root, folder);
+  if (!target.relative) return { ok: false, error: '不能删除模型库根目录' };
+  try {
+    const stat = await fs.promises.stat(target.target);
+    if (!stat.isDirectory()) return { ok: false, error: '只能删除文件夹' };
+    await shell.trashItem(target.target);
+    notifyLibraryChanged();
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+async function openModelFolder(folder: string): Promise<{ ok: boolean; error?: string }> {
+  await ensureLibraryDirs();
+  const target = resolveInside(modelsDir(), folder);
+  try {
+    const stat = await fs.promises.stat(target.target);
+    if (!stat.isDirectory()) return { ok: false, error: '文件夹不存在' };
+    const error = await shell.openPath(target.target);
+    return error ? { ok: false, error } : { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+async function showModelFolder(folder: string): Promise<void> {
+  await ensureLibraryDirs();
+  const target = resolveInside(modelsDir(), folder);
+  shell.showItemInFolder(target.target);
+}
+
+async function copyModelDirectory(source: string, target: string): Promise<number> {
+  await fs.promises.mkdir(target, { recursive: true });
+  let count = 0;
+  let entries: Dirent[];
+  try {
+    entries = await fs.promises.readdir(source, { withFileTypes: true });
+  } catch {
+    return count;
+  }
+  for (const entry of entries) {
+    if (entry.name.startsWith('.')) continue;
+    const sourcePath = path.join(source, entry.name);
+    const targetPath = path.join(target, entry.name);
+    if (entry.isDirectory()) {
+      count += await copyModelDirectory(sourcePath, targetPath);
+    } else if (entry.isFile() && isLibraryModel(entry.name)) {
+      const destination = await uniqueFilePath(target, entry.name);
+      await fs.promises.copyFile(sourcePath, destination);
+      count += 1;
+    }
+  }
+  return count;
+}
+
+async function importDroppedModels(
+  paths: string[],
+  folder: string
+): Promise<{ ok: boolean; imported?: number; folders?: number; skipped?: number; error?: string }> {
+  await ensureLibraryDirs();
+  const root = modelsDir();
+  let target: string;
+  try {
+    target = resolveInside(root, folder).target;
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+  await fs.promises.mkdir(target, { recursive: true });
+  const sources = [...new Set(
+    (Array.isArray(paths) ? paths : [])
+      .map((item) => path.resolve(String(item ?? '')))
+      .filter(Boolean)
+  )].slice(0, 200);
+  if (!sources.length) return { ok: false, error: '没有收到可导入的文件' };
+
+  let imported = 0;
+  let folders = 0;
+  let skipped = 0;
+  for (const source of sources) {
+    if (isInside(root, source)) {
+      skipped += 1;
+      continue;
+    }
+    try {
+      const stat = await fs.promises.stat(source);
+      if (stat.isDirectory()) {
+        const destination = await uniqueDirectoryPath(target, path.basename(source));
+        const copied = await copyModelDirectory(source, destination);
+        if (copied > 0) {
+          folders += 1;
+          imported += copied;
+        } else {
+          try { await fs.promises.rm(destination, { recursive: true, force: true }); } catch { /* ignore */ }
+          skipped += 1;
+        }
+      } else if (stat.isFile() && isLibraryModel(source)) {
+        const destination = await uniqueFilePath(target, path.basename(source));
+        await fs.promises.copyFile(source, destination);
+        imported += 1;
+      } else {
+        skipped += 1;
+      }
+    } catch {
+      skipped += 1;
+    }
+  }
+  if (imported || folders) notifyLibraryChanged();
+  return { ok: true, imported, folders, skipped };
+}
+
+async function moveModel(
+  filePath: string,
+  folder: string
+): Promise<{ ok: boolean; path?: string; moved?: boolean; error?: string }> {
+  await ensureLibraryDirs();
+  const root = modelsDir();
+  const source = path.resolve(String(filePath ?? ''));
+  if (!isInside(root, source)) return { ok: false, error: '只能移动模型库中的模型' };
+  let targetDir: string;
+  try {
+    targetDir = resolveInside(root, folder).target;
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+  try {
+    const stat = await fs.promises.stat(source);
+    if (!stat.isFile() || !isLibraryModel(source)) return { ok: false, error: '只能移动模型文件' };
+    await fs.promises.mkdir(targetDir, { recursive: true });
+    if (path.dirname(source) === targetDir) return { ok: true, path: source, moved: false };
+    const destination = await uniqueFilePath(targetDir, path.basename(source));
+    try {
+      await fs.promises.rename(source, destination);
+    } catch {
+      try {
+        await fs.promises.copyFile(source, destination);
+        await shell.trashItem(source);
+      } catch (error) {
+        try { await fs.promises.rm(destination, { force: true }); } catch { /* ignore */ }
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    }
+    notifyLibraryChanged();
+    return { ok: true, path: destination, moved: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+async function saveModelToLibrary(
+  filePath: string,
+  folder = ''
+): Promise<{ ok: boolean; path?: string; imported?: boolean; error?: string }> {
+  await ensureLibraryDirs();
+  const root = modelsDir();
+  const source = path.resolve(String(filePath ?? ''));
+  try {
+    const stat = await fs.promises.stat(source);
+    if (!stat.isFile() || !isLibraryModel(source)) return { ok: false, error: '只能保存 FBX 模型' };
+  } catch {
+    return { ok: false, error: '模型文件不存在' };
+  }
+  if (isInside(root, source)) return { ok: true, path: source, imported: false };
+  let targetDir: string;
+  try {
+    targetDir = resolveInside(root, folder).target;
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+  await fs.promises.mkdir(targetDir, { recursive: true });
+  const destination = await uniqueFilePath(targetDir, path.basename(source));
+  try {
+    await fs.promises.copyFile(source, destination);
+    notifyLibraryChanged();
+    return { ok: true, path: destination, imported: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
 }
 
 async function moveLibraryVideo(filePath: string, destinationDir: string): Promise<{ ok: boolean; path?: string; error?: string }> {
@@ -4686,6 +5047,42 @@ function registerIpc(): void {
 
   ipcMain.handle('library:textures', async (_event, folder: string) => listTextures(folder));
 
+  ipcMain.handle('library:models', async (_event, folder: string) => listModels(folder));
+
+  ipcMain.handle('library:createModelFolder', async (_event, parent: string, name: string) => {
+    return createModelFolder(parent, name);
+  });
+
+  ipcMain.handle('library:importModels', async (_event, folder: string) => {
+    return importLibraryModels(folder);
+  });
+
+  ipcMain.handle('library:importDroppedModels', async (_event, paths: string[], folder: string) => {
+    return importDroppedModels(paths, folder);
+  });
+
+  ipcMain.handle('library:moveModel', async (_event, filePath: string, folder: string) => {
+    return moveModel(filePath, folder);
+  });
+
+  ipcMain.handle('library:moveModelFolder', async (_event, source: string, targetParent: string) => {
+    return moveModelFolder(source, targetParent);
+  });
+
+  ipcMain.handle('library:setModelFolderColor', async (_event, folder: string, color: string | null) => {
+    return setModelFolderColor(folder, color);
+  });
+
+  ipcMain.handle('library:deleteModelFolder', async (_event, folder: string) => deleteModelFolder(folder));
+
+  ipcMain.handle('library:openModelFolder', async (_event, folder: string) => openModelFolder(folder));
+
+  ipcMain.handle('library:showModelFolder', async (_event, folder: string) => showModelFolder(folder));
+
+  ipcMain.handle('library:saveModel', async (_event, filePath: string, folder?: string) => {
+    return saveModelToLibrary(filePath, folder);
+  });
+
   ipcMain.handle('library:createFolder', async (_event, parent: string, name: string) => {
     return createLibraryFolder(parent, name);
   });
@@ -4766,7 +5163,7 @@ function registerIpc(): void {
 
   ipcMain.handle('library:delete', async (_event, target: string) => {
     const absolute = path.resolve(String(target ?? ''));
-    if (!isInside(galleryDir(), absolute) && !isInside(texturesDir(), absolute) && !isInside(videosDir(), absolute)) {
+    if (!isInside(galleryDir(), absolute) && !isInside(texturesDir(), absolute) && !isInside(modelsDir(), absolute) && !isInside(videosDir(), absolute)) {
       return { ok: false, error: '只能删除资源库中的文件' };
     }
     try {

@@ -5925,6 +5925,30 @@ label {
   color: #efefef;
 }
 
+.model-card .model-thumb {
+  background: radial-gradient(circle at 50% 42%, #252b31, #171a1e 72%);
+}
+
+.model-placeholder svg {
+  width: 42px;
+  height: 42px;
+  fill: none;
+  stroke: rgba(166, 208, 181, 0.66);
+  stroke-width: 1.35;
+  stroke-linejoin: round;
+}
+
+.model-card-meta {
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--asset-faint);
+  font-size: 10px;
+  line-height: 1.35;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .files-view .files-empty {
   padding: 60px 20px;
   color: var(--asset-muted);

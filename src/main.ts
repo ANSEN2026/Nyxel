@@ -54,6 +54,10 @@ appRoot.innerHTML = `
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="12" height="12" rx="2"/><path d="M16.5 4H6a2 2 0 0 0-2 2v10.5"/><circle cx="11" cy="10.8" r="1.1"/><path d="m8.3 16.7 2.9-2.9 2.2 2 2-2 2.4 2.7"/></svg>
           <span class="nav-tooltip">贴图资源 Ctrl+5</span>
         </button>
+        <button class="nav-button" data-view="models" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg>
+          <span class="nav-tooltip">模型记录 Ctrl+Shift+M</span>
+        </button>
         <button class="nav-button" data-view="notes" type="button">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.2 3.8h8.2l3.8 3.8V20H6.2z"/><path d="M14.4 3.8v3.9h3.8M9 12h6M9 15.5h6"/></svg>
           <span class="nav-tooltip">备忘录 Ctrl+Shift+N</span>
@@ -242,6 +246,7 @@ let modelView: ModelView;
 let colorView: ColorView;
 let galleryView: FilesView;
 let texturesView: FilesView;
+let modelsView: FilesView;
 let videoView: VideoView;
 let videosView: FilesView;
 let drawView: DrawView;
@@ -399,6 +404,7 @@ function showView(view: ViewName): void {
   if (currentView === 'color') colorView.deactivate();
   if (currentView === 'gallery') galleryView.deactivate();
   if (currentView === 'textures') texturesView.deactivate();
+  if (currentView === 'models') modelsView.deactivate();
   if (currentView === 'video') videoView.deactivate();
   if (currentView === 'videos') videosView.deactivate();
   if (currentView === 'draw') drawView.deactivate();
@@ -412,6 +418,7 @@ function showView(view: ViewName): void {
   colorView.element.classList.toggle('hidden', view !== 'color');
   galleryView.element.classList.toggle('hidden', view !== 'gallery');
   texturesView.element.classList.toggle('hidden', view !== 'textures');
+  modelsView.element.classList.toggle('hidden', view !== 'models');
   videoView.element.classList.toggle('hidden', view !== 'video');
   videosView.element.classList.toggle('hidden', view !== 'videos');
   drawView.element.classList.toggle('hidden', view !== 'draw');
@@ -429,6 +436,7 @@ function showView(view: ViewName): void {
     color: '配色',
     gallery: '图库',
     textures: '贴图资源',
+    models: '模型记录',
     video: '视频压缩',
     videos: '视频作品',
     draw: '绘画',
@@ -452,6 +460,9 @@ function showView(view: ViewName): void {
   } else if (view === 'textures') {
     void texturesView.activate();
     updateTitle('贴图资源');
+  } else if (view === 'models') {
+    void modelsView.activate();
+    updateTitle('模型记录');
   } else if (view === 'video') {
     void videoView.activate();
     updateTitle('视频压缩');
@@ -518,6 +529,11 @@ function bindKeyboard(): void {
     if (event.shiftKey && event.key.toLowerCase() === 'n') {
       event.preventDefault();
       showView('notes');
+      return;
+    }
+    if (event.shiftKey && event.key.toLowerCase() === 'm') {
+      event.preventDefault();
+      showView('models');
       return;
     }
     if (event.key === '0') {
@@ -605,6 +621,7 @@ async function bootstrap(): Promise<void> {
   modelView = new ModelView(callbacks);
   galleryView = new FilesView('gallery', callbacks);
   texturesView = new FilesView('textures', callbacks);
+  modelsView = new FilesView('models', callbacks);
   videoView = new VideoView(callbacks);
   videosView = new FilesView('videos', callbacks);
   drawView = new DrawView(callbacks);
@@ -621,6 +638,7 @@ async function bootstrap(): Promise<void> {
     colorView.element,
     galleryView.element,
     texturesView.element,
+    modelsView.element,
     videoView.element,
     videosView.element,
     drawView.element,
@@ -632,6 +650,7 @@ async function bootstrap(): Promise<void> {
   colorView.element.classList.add('hidden');
   galleryView.element.classList.add('hidden');
   texturesView.element.classList.add('hidden');
+  modelsView.element.classList.add('hidden');
   videoView.element.classList.add('hidden');
   videosView.element.classList.add('hidden');
   drawView.element.classList.add('hidden');

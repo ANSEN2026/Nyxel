@@ -2,11 +2,12 @@ import type { LibraryFile, LibraryFolder, ViewCallbacks } from '../types';
 import { formatBytes, formatTime } from '../utils';
 import { VideoNotebook } from './video-notebook';
 
-type FilesMode = 'gallery' | 'textures' | 'videos';
+type FilesMode = 'gallery' | 'textures' | 'models' | 'videos';
 
 const FOLDER_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
 const CALENDAR_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></svg>';
 const PLAY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10-6.5z"/></svg>';
+const MODEL_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg>';
 const IMAGE_VIEWER_HTML = `
   <div class="image-viewer hidden">
     <div class="image-viewer-card">
@@ -55,7 +56,7 @@ export class FilesView {
   private searchQuery = '';
   private layoutQueued = false;
   private thumbHeight = Number(localStorage.getItem(ZOOM_KEY)) || 142;
-  private info: { root: string; galleryDir: string; texturesDir: string; videosDir?: string } | null = null;
+  private info: { root: string; galleryDir: string; texturesDir: string; modelsDir?: string; videosDir?: string } | null = null;
   private grid: HTMLElement;
   private empty: HTMLElement;
   private count: HTMLElement;
@@ -131,8 +132,17 @@ export class FilesView {
     } catch {
       // ignore malformed state
     }
+    const isModels = mode === 'models';
     this.element = document.createElement('div');
-    this.element.className = `view files-view ${mode === 'gallery' ? 'gallery-view' : mode === 'textures' ? 'textures-view' : 'videos-view'}`;
+    this.element.className = `view files-view ${
+      mode === 'gallery'
+        ? 'gallery-view'
+        : isModels
+          ? 'textures-view models-view'
+          : mode === 'textures'
+            ? 'textures-view'
+            : 'videos-view'
+    }`;
 
     if (mode === 'gallery') {
       this.element.innerHTML = `
@@ -155,23 +165,23 @@ export class FilesView {
           <div class="asset-grid" id="files-grid"></div>
         </div>
       `;
-    } else if (mode === 'textures') {
+    } else if (mode === 'textures' || isModels) {
       this.element.innerHTML = `
         <div class="view-toolbar files-toolbar">
           <div class="files-heading">
-            <strong class="files-title">贴图资源</strong>
-            <span class="files-sub" id="files-count">0 张贴图</span>
+            <strong class="files-title">${isModels ? '模型记录' : '贴图资源'}</strong>
+            <span class="files-sub" id="files-count">0 ${isModels ? '个模型' : '张贴图'}</span>
           </div>
           <div class="files-search">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
-            <input id="files-search" type="search" placeholder="搜索素材" spellcheck="false">
+            <input id="files-search" type="search" placeholder="${isModels ? '搜索模型' : '搜索素材'}" spellcheck="false">
           </div>
           <span class="zoom-hint" data-zoom-hint>Ctrl + 滚轮缩放</span>
-          <span class="zoom-hint">单击选择 · 双击预览 · 长按框选 · 右键操作</span>
+          <span class="zoom-hint">${isModels ? '单击选择 · 双击打开模型 · 右键操作' : '单击选择 · 双击预览 · 长按框选 · 右键操作'}</span>
           <span class="spacer"></span>
-          <button class="primary" data-action="import">导入贴图</button>
+          <button class="primary" data-action="import">${isModels ? '导入模型' : '导入贴图'}</button>
           <button data-action="refresh">刷新</button>
-          <button data-action="open-root">打开资源库</button>
+          <button data-action="open-root">${isModels ? '打开模型库' : '打开资源库'}</button>
         </div>
         <div class="view-body files-body textures-body">
           <aside class="folder-pane">
@@ -184,7 +194,7 @@ export class FilesView {
             </div>
             <div class="folder-row folder-row-root active" data-folder="" role="button" tabindex="0">
               <span class="folder-icon">${FOLDER_ICON}</span>
-              <span class="folder-label">全部贴图</span>
+              <span class="folder-label">${isModels ? '全部模型' : '全部贴图'}</span>
               <span class="folder-count" id="all-count"></span>
             </div>
             <div id="folder-list" class="folder-tree"></div>
@@ -203,7 +213,7 @@ export class FilesView {
         <div class="files-modal hidden">
           <div class="files-modal-card">
             <h3>新建文件夹</h3>
-            <input id="folder-name" type="text" maxlength="64" spellcheck="false" placeholder="例如：石材、金属、角色贴图">
+            <input id="folder-name" type="text" maxlength="64" spellcheck="false" placeholder="${isModels ? '例如：角色、道具、官方模型' : '例如：石材、金属、角色贴图'}">
             <div class="files-modal-error" id="folder-error"></div>
             <div class="files-modal-actions">
               <button data-modal="cancel" type="button">取消</button>
@@ -295,7 +305,7 @@ export class FilesView {
       `;
     }
 
-    if (mode !== 'videos') {
+    if (mode === 'gallery' || mode === 'textures') {
       this.element.insertAdjacentHTML('beforeend', IMAGE_VIEWER_HTML);
     }
 
@@ -421,7 +431,10 @@ export class FilesView {
         event.stopPropagation();
         const action = actionButton.dataset.fileAction;
         const filePath = card.dataset.filePath ?? '';
-        if (action === 'open') void this.callbacks.openTexturePath(filePath);
+        if (action === 'open') {
+          if (this.mode === 'models') void this.callbacks.openModelPath(filePath);
+          else void this.callbacks.openTexturePath(filePath);
+        }
         if (action === 'show') void window.nyxel.app.showItemInFolder(filePath);
         if (action === 'delete') void this.deleteFile(filePath);
         return;
@@ -446,8 +459,8 @@ export class FilesView {
     this.element.querySelector('[data-action="refresh"]')?.addEventListener('click', () => void this.load());
     this.element.querySelector('[data-action="open-root"]')?.addEventListener('click', () => void this.openRoot());
 
-    if (this.mode === 'textures') {
-      this.element.querySelector('[data-action="import"]')?.addEventListener('click', () => void this.importTextures());
+    if (this.mode === 'textures' || this.mode === 'models') {
+      this.element.querySelector('[data-action="import"]')?.addEventListener('click', () => void this.importFiles());
       this.element.querySelector('[data-action="new-folder"]')?.addEventListener('click', () => this.openFolderModal());
       this.element.querySelectorAll('[data-action="up"]').forEach((button) => {
         button.addEventListener('click', () => void this.navigateUp());
@@ -652,7 +665,7 @@ export class FilesView {
       });
     }
 
-    if (this.mode !== 'videos') this.bindImageViewer();
+    if (this.mode === 'gallery' || this.mode === 'textures') this.bindImageViewer();
   }
 
   private bindImageViewer(): void {
@@ -811,9 +824,12 @@ export class FilesView {
       if (target.closest('button')) return;
       const card = target.closest<HTMLElement>('[data-file-path]');
       const filePath = card?.dataset.filePath ?? '';
-      if (filePath) this.openImageViewer(filePath);
+      if (filePath) {
+        if (this.mode === 'models') void this.callbacks.openModelPath(filePath);
+        else this.openImageViewer(filePath);
+      }
     });
-    if (this.mode === 'textures') {
+    if (this.mode === 'textures' || this.mode === 'models') {
       this.element.addEventListener('dragenter', (event) => this.onExternalFileDrag(event));
       this.element.addEventListener('dragover', (event) => this.onExternalFileDrag(event));
       this.element.addEventListener('dragleave', (event) => {
@@ -993,13 +1009,20 @@ export class FilesView {
       return;
     }
     try {
-      const result = await window.nyxel.library.importDroppedTextures(paths, targetFolder);
+      const result = this.mode === 'models'
+        ? await window.nyxel.library.importDroppedModels(paths, targetFolder)
+        : await window.nyxel.library.importDroppedTextures(paths, targetFolder);
       if (!result.ok) {
         this.callbacks.toast(`导入失败：${result.error ?? '未知错误'}`, 'error');
         return;
       }
       const folderText = result.folders ? `，${result.folders} 个文件夹` : '';
-      this.callbacks.toast(`已导入 ${result.imported ?? 0} 张图片${folderText}`, 'success');
+      this.callbacks.toast(
+        this.mode === 'models'
+          ? `已导入 ${result.imported ?? 0} 个模型${folderText}`
+          : `已导入 ${result.imported ?? 0} 张图片${folderText}`,
+        'success'
+      );
       this.currentFolder = targetFolder;
       await this.load();
     } catch (error) {
@@ -1049,6 +1072,8 @@ export class FilesView {
       await this.loadGallery();
     } else if (this.mode === 'textures') {
       await this.loadTextures();
+    } else if (this.mode === 'models') {
+      await this.loadModels();
     } else {
       await this.loadVideos();
     }
@@ -1096,6 +1121,34 @@ export class FilesView {
     }
   }
 
+  private async loadModels(): Promise<void> {
+    try {
+      const result = await window.nyxel.library.models(this.currentFolder);
+      this.info = {
+        root: result.root,
+        galleryDir: '',
+        texturesDir: '',
+        modelsDir: result.root
+      };
+      this.currentFolder = result.current;
+      this.folderCount = result.folders.length;
+      this.folderTotal = result.total;
+      this.allFolders = result.folders;
+      this.renderFolders(result.folders, result.total);
+      this.renderFiles(result.files);
+      this.renderFolderPath();
+      this.updateFolderActive();
+      this.callbacks.status.set('模型记录', `${result.files.length} 个模型`, result.current || '全部模型');
+    } catch (error) {
+      if (this.currentFolder) {
+        this.currentFolder = '';
+        await this.loadModels();
+        return;
+      }
+      this.callbacks.toast(`读取模型记录失败：${error instanceof Error ? error.message : String(error)}`, 'error');
+    }
+  }
+
   private async loadVideos(): Promise<void> {
     try {
       const result = await window.nyxel.library.videos();
@@ -1127,10 +1180,16 @@ export class FilesView {
         ? '还没有截图记录。完成一次截图后会自动出现在这里。'
         : this.mode === 'textures'
           ? '还没有贴图。点「导入贴图」，或直接把图片 / 整个文件夹拖进这里。'
-          : '还没有视频作品。点「上传视频」把视频放进作品区。';
+          : this.mode === 'models'
+            ? '还没有模型记录。点「导入模型」，或把 FBX / 整个文件夹拖进这里。'
+            : '还没有视频作品。点「上传视频」把视频放进作品区。';
     if (this.mode === 'videos') {
       for (const file of filtered) {
         this.grid.append(this.createVideoCard(file));
+      }
+    } else if (this.mode === 'models') {
+      for (const file of filtered) {
+        this.grid.append(this.createModelCard(file));
       }
     } else {
       for (const file of filtered) {
@@ -1142,7 +1201,7 @@ export class FilesView {
   }
 
   private updateCount(filtered: number, total: number, searching: boolean): void {
-    const unit = this.mode === 'gallery' ? '张截图' : this.mode === 'videos' ? '个视频' : '张贴图';
+    const unit = this.mode === 'gallery' ? '张截图' : this.mode === 'videos' ? '个视频' : this.mode === 'models' ? '个模型' : '张贴图';
     if (searching) {
       this.count.textContent = `${filtered} / ${total} ${unit}`;
     } else if (this.mode === 'gallery' || this.mode === 'videos') {
@@ -1208,6 +1267,51 @@ export class FilesView {
     name.title = `${file.relative} · ${formatTime(file.mtime)} · ${formatBytes(file.size)}`;
 
     card.append(thumb, name);
+    return card;
+  }
+
+  private createModelCard(file: LibraryFile): HTMLElement {
+    const card = document.createElement('article');
+    card.className = 'asset-card model-card';
+    card.dataset.filePath = file.path;
+    card.dataset.aspect = '1.5';
+    card.title = '单击选择；双击打开模型；右键迁移 / 删除';
+
+    const thumb = document.createElement('div');
+    thumb.className = 'asset-thumb model-thumb';
+
+    const badge = document.createElement('span');
+    badge.className = 'asset-badge';
+    badge.textContent = 'FBX';
+    thumb.append(badge);
+
+    const placeholder = document.createElement('div');
+    placeholder.className = 'asset-placeholder model-placeholder';
+    placeholder.innerHTML = MODEL_ICON;
+    thumb.append(placeholder);
+
+    const actions = document.createElement('div');
+    actions.className = 'asset-actions';
+    for (const [action, label] of [['open', '打开'], ['show', '定位'], ['delete', '删除']] as const) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.fileAction = action;
+      button.textContent = label;
+      if (action === 'delete') button.className = 'danger';
+      actions.append(button);
+    }
+    thumb.append(actions);
+
+    const name = document.createElement('div');
+    name.className = 'asset-name';
+    name.textContent = file.name;
+    name.title = `${file.relative} · ${formatTime(file.mtime)} · ${formatBytes(file.size)}`;
+
+    const meta = document.createElement('div');
+    meta.className = 'model-card-meta';
+    meta.textContent = `${formatBytes(file.size)} · ${formatTime(file.mtime)}`;
+
+    card.append(thumb, name, meta);
     return card;
   }
 
@@ -1463,7 +1567,9 @@ export class FilesView {
 
   private async moveFolder(source: string, targetParent: string): Promise<void> {
     try {
-      const result = await window.nyxel.library.moveFolder(source, targetParent);
+      const result = this.mode === 'models'
+        ? await window.nyxel.library.moveModelFolder(source, targetParent)
+        : await window.nyxel.library.moveFolder(source, targetParent);
       if (!result.ok) {
         this.callbacks.toast(`移动失败：${result.error ?? '未知错误'}`, 'error');
         return;
@@ -1488,12 +1594,18 @@ export class FilesView {
         { label: '打开', action: () => { this.currentFolder = folder; this.updateFolderActive(); void this.load(); } },
         { label: '迁移到…', action: () => this.openMoveFolderModal(folder) },
         { label: '图标颜色', action: () => this.openColorPopAt(folder, x, y) },
-        { label: '打开本地资源库', action: () => void this.openRoot() },
-        { label: '在资源管理器中显示', action: () => void window.nyxel.library.showFolder(folder) },
+        { label: this.mode === 'models' ? '打开模型库' : '打开本地资源库', action: () => void this.openRoot() },
+        {
+          label: '在资源管理器中显示',
+          action: () => {
+            if (this.mode === 'models') void window.nyxel.library.showModelFolder(folder);
+            else void window.nyxel.library.showFolder(folder);
+          }
+        },
         { label: '删除文件夹', danger: true, action: () => void this.deleteFolder(folder) }
       );
     } else {
-      items.push({ label: '打开本地资源库', action: () => void this.openRoot() });
+      items.push({ label: this.mode === 'models' ? '打开模型库' : '打开本地资源库', action: () => void this.openRoot() });
     }
     this.openContextMenu(x, y, items);
   }
@@ -1517,10 +1629,14 @@ export class FilesView {
       ? [...this.selectedPaths]
       : [filePath];
     const multiple = paths.length > 1;
+    const isModels = this.mode === 'models';
     const items: Array<{ label: string; danger?: boolean; action: () => void }> = [
       {
-        label: multiple ? '编辑第一张' : '编辑',
-        action: () => void this.callbacks.openTexturePath(paths[0])
+        label: isModels ? (multiple ? '打开第一个模型' : '打开模型') : (multiple ? '编辑第一张' : '编辑'),
+        action: () => {
+          if (isModels) void this.callbacks.openModelPath(paths[0]);
+          else void this.callbacks.openTexturePath(paths[0]);
+        }
       }
     ];
     if (!multiple) {
@@ -1529,18 +1645,18 @@ export class FilesView {
         action: () => void window.nyxel.app.showItemInFolder(paths[0])
       });
     }
-    if (this.mode === 'textures') {
+    if (this.mode === 'textures' || isModels) {
       items.push({
         label: '迁移到文件夹…',
         action: () => this.openImageMoveModal(paths)
       });
     }
     items.push({
-      label: multiple ? `删除选中（${paths.length}）` : '删除文件',
+      label: multiple ? `删除选中（${paths.length}）` : (isModels ? '删除模型' : '删除文件'),
       danger: true,
       action: () => void this.deleteSelected(paths)
     });
-    items.push({ label: '打开本地资源库', action: () => void this.openRoot() });
+    items.push({ label: isModels ? '打开模型库' : '打开本地资源库', action: () => void this.openRoot() });
     if (this.selectedPaths.size) {
       items.push({ label: '取消选择', action: () => this.applySelection(new Set()) });
     }
@@ -1576,16 +1692,21 @@ export class FilesView {
 
   private openImageMoveModal(paths: string[]): void {
     if (!this.moveModal || !this.moveTarget) return;
+    const isModels = this.mode === 'models';
     this.moveSource = '';
     this.moveImagePaths = [...new Set(paths)];
     const title = this.moveModal.querySelector('.move-modal-card h3');
-    if (title) title.textContent = '迁移图片';
+    if (title) title.textContent = isModels ? '迁移模型' : '迁移图片';
     const desc = this.moveModal.querySelector('#move-desc');
-    if (desc) desc.textContent = `把选中的 ${this.moveImagePaths.length} 张图片移动到：`;
+    if (desc) {
+      desc.textContent = isModels
+        ? `把选中的 ${this.moveImagePaths.length} 个模型移动到：`
+        : `把选中的 ${this.moveImagePaths.length} 张图片移动到：`;
+    }
     this.moveTarget.innerHTML = '';
     const rootOption = document.createElement('option');
     rootOption.value = '';
-    rootOption.textContent = '全部贴图（根目录）';
+    rootOption.textContent = isModels ? '全部模型（根目录）' : '全部贴图（根目录）';
     this.moveTarget.append(rootOption);
     this.element.querySelectorAll<HTMLElement>('.folder-row[data-folder]').forEach((row) => {
       const value = row.dataset.folder ?? '';
@@ -1604,9 +1725,12 @@ export class FilesView {
     let moved = 0;
     let skipped = 0;
     let firstError = '';
+    const isModels = this.mode === 'models';
     for (const filePath of paths) {
       try {
-        const result = await window.nyxel.library.moveImage(filePath, folder);
+        const result = isModels
+          ? await window.nyxel.library.moveModel(filePath, folder)
+          : await window.nyxel.library.moveImage(filePath, folder);
         if (!result.ok) firstError = result.error ?? '未知错误';
         else if (result.moved) moved += 1;
         else skipped += 1;
@@ -1616,12 +1740,12 @@ export class FilesView {
     }
     if (moved) {
       this.applySelection(new Set());
-      this.callbacks.toast(`已迁移 ${moved} 张图片`, 'success');
+      this.callbacks.toast(isModels ? `已迁移 ${moved} 个模型` : `已迁移 ${moved} 张图片`, 'success');
       await this.load();
     } else if (skipped) {
-      this.callbacks.toast('所选图片已经在目标文件夹', 'info');
+      this.callbacks.toast(isModels ? '所选模型已经在目标文件夹' : '所选图片已经在目标文件夹', 'info');
     }
-    if (firstError) this.callbacks.toast(`部分图片迁移失败：${firstError}`, 'error');
+    if (firstError) this.callbacks.toast(isModels ? `部分模型迁移失败：${firstError}` : `部分图片迁移失败：${firstError}`, 'error');
   }
 
   private openContextMenu(
@@ -1663,7 +1787,7 @@ export class FilesView {
     this.moveTarget.innerHTML = '';
     const rootOption = document.createElement('option');
     rootOption.value = '';
-    rootOption.textContent = '全部贴图（根目录）';
+    rootOption.textContent = this.mode === 'models' ? '全部模型（根目录）' : '全部贴图（根目录）';
     this.moveTarget.append(rootOption);
     this.element.querySelectorAll<HTMLElement>('.folder-row[data-folder]').forEach((row) => {
       const value = row.dataset.folder ?? '';
@@ -1703,7 +1827,9 @@ export class FilesView {
     const name = folder.split('/').pop() ?? folder;
     if (!window.confirm(`将文件夹「${name}」及其中所有文件移到回收站？`)) return;
     try {
-      const result = await window.nyxel.library.deleteFolder(folder);
+      const result = this.mode === 'models'
+        ? await window.nyxel.library.deleteModelFolder(folder)
+        : await window.nyxel.library.deleteFolder(folder);
       if (!result.ok) {
         this.callbacks.toast(`删除失败：${result.error ?? '未知错误'}`, 'error');
         return;
@@ -1761,7 +1887,9 @@ export class FilesView {
     const folder = this.colorFolder;
     this.hideColorPop();
     try {
-      const result = await window.nyxel.library.setFolderColor(folder, color);
+      const result = this.mode === 'models'
+        ? await window.nyxel.library.setModelFolderColor(folder, color)
+        : await window.nyxel.library.setFolderColor(folder, color);
       if (!result.ok) {
         this.callbacks.toast(`改色失败：${result.error ?? '未知错误'}`, 'error');
         return;
@@ -1832,7 +1960,9 @@ export class FilesView {
         ? this.info?.galleryDir
         : this.mode === 'videos'
           ? this.info?.videosDir
-          : this.info?.texturesDir;
+          : this.mode === 'models'
+            ? this.info?.modelsDir
+            : this.info?.texturesDir;
       if (!target) {
         this.info = await window.nyxel.library.info();
       }
@@ -1840,7 +1970,9 @@ export class FilesView {
         ? this.info?.galleryDir
         : this.mode === 'videos'
           ? this.info?.videosDir
-          : this.info?.texturesDir;
+          : this.mode === 'models'
+            ? this.info?.modelsDir
+            : this.info?.texturesDir;
       if (!root) return;
       const error = await window.nyxel.app.openPath(root);
       if (error) this.callbacks.toast(`打开文件夹失败：${error}`, 'error');
@@ -1999,7 +2131,9 @@ export class FilesView {
       return;
     }
     try {
-      const result = await window.nyxel.library.createFolder(this.currentFolder, name);
+      const result = this.mode === 'models'
+        ? await window.nyxel.library.createModelFolder(this.currentFolder, name)
+        : await window.nyxel.library.createFolder(this.currentFolder, name);
       if (!result.ok) {
         this.modalError.textContent = result.error ?? '创建失败';
         return;
@@ -2013,15 +2147,22 @@ export class FilesView {
     }
   }
 
-  private async importTextures(): Promise<void> {
+  private async importFiles(): Promise<void> {
     try {
-      const result = await window.nyxel.library.importTextures(this.currentFolder);
+      const result = this.mode === 'models'
+        ? await window.nyxel.library.importModels(this.currentFolder)
+        : await window.nyxel.library.importTextures(this.currentFolder);
       if (result.cancelled) return;
       if (!result.ok) {
         this.callbacks.toast(`导入失败：${result.error ?? '未知错误'}`, 'error');
         return;
       }
-      this.callbacks.toast(`已导入 ${result.imported ?? 0} 张贴图`, 'success');
+      this.callbacks.toast(
+        this.mode === 'models'
+          ? `已导入 ${result.imported ?? 0} 个模型`
+          : `已导入 ${result.imported ?? 0} 张贴图`,
+        'success'
+      );
       await this.load();
     } catch (error) {
       this.callbacks.toast(`导入失败：${error instanceof Error ? error.message : String(error)}`, 'error');
