@@ -31,7 +31,7 @@ export class SettingsView {
               <div class="settings-label">主题</div>
               <div class="settings-control">
                 <select id="set-theme">
-                  <option value="dark">深色</option>
+                  <option value="dark">黑色流金</option>
                   <option value="light">冰川白</option>
                   <option value="system">跟随系统</option>
                 </select>

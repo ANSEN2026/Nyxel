@@ -29,12 +29,20 @@ export function startTitleWave(canvas: HTMLCanvasElement): () => void {
     const barWidth = 2;
     const gap = 2;
     const barCount = Math.max(18, Math.floor(width / (barWidth + gap)));
+    const glacier = document.documentElement.dataset.theme === 'light';
     const gradient = ctx.createLinearGradient(0, height, 0, 0);
-    gradient.addColorStop(0, 'rgba(47, 143, 221, 0.3)');
-    gradient.addColorStop(0.55, 'rgba(112, 190, 242, 0.74)');
-    gradient.addColorStop(1, 'rgba(224, 244, 255, 0.94)');
+    if (glacier) {
+      gradient.addColorStop(0, 'rgba(47, 143, 221, 0.3)');
+      gradient.addColorStop(0.55, 'rgba(112, 190, 242, 0.74)');
+      gradient.addColorStop(1, 'rgba(224, 244, 255, 0.94)');
+      ctx.shadowColor = 'rgba(47, 143, 221, 0.42)';
+    } else {
+      gradient.addColorStop(0, 'rgba(138, 109, 47, 0.32)');
+      gradient.addColorStop(0.55, 'rgba(212, 175, 55, 0.76)');
+      gradient.addColorStop(1, 'rgba(255, 238, 180, 0.96)');
+      ctx.shadowColor = 'rgba(212, 175, 55, 0.46)';
+    }
     ctx.fillStyle = gradient;
-    ctx.shadowColor = 'rgba(47, 143, 221, 0.42)';
     ctx.shadowBlur = active ? 7 : 2;
 
     for (let index = 0; index < barCount; index += 1) {
@@ -56,7 +64,7 @@ export function startTitleWave(canvas: HTMLCanvasElement): () => void {
 
     ctx.globalAlpha = 0.5;
     ctx.shadowBlur = 0;
-    ctx.fillStyle = 'rgba(112, 190, 242, 0.24)';
+    ctx.fillStyle = glacier ? 'rgba(112, 190, 242, 0.24)' : 'rgba(212, 175, 55, 0.24)';
     ctx.fillRect(0, height - 1, width, 1);
     ctx.globalAlpha = 1;
     tick += 1;
