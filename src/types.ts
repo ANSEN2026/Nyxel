@@ -10,7 +10,7 @@ export interface RecentProject {
 }
 
 export interface Settings {
-  schemaVersion: 2;
+  schemaVersion: 3;
   theme: Theme;
   language: 'zh' | 'en' | 'system';
   exportDir: string;

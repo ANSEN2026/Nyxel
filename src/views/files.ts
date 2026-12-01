@@ -1914,7 +1914,7 @@ export class FilesView {
       button.textContent = label;
       return button;
     };
-    crumbs.append(makeCrumb('全部贴图', '', parts.length === 0));
+    crumbs.append(makeCrumb(this.mode === 'models' ? '全部模型' : '全部贴图', '', parts.length === 0));
     parts.forEach((part, index) => {
       const separator = document.createElement('span');
       separator.className = 'path-sep';

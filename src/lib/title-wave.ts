@@ -30,11 +30,11 @@ export function startTitleWave(canvas: HTMLCanvasElement): () => void {
     const gap = 2;
     const barCount = Math.max(18, Math.floor(width / (barWidth + gap)));
     const gradient = ctx.createLinearGradient(0, height, 0, 0);
-    gradient.addColorStop(0, 'rgba(79, 191, 143, 0.34)');
-    gradient.addColorStop(0.55, 'rgba(143, 255, 196, 0.8)');
-    gradient.addColorStop(1, 'rgba(216, 255, 233, 0.96)');
+    gradient.addColorStop(0, 'rgba(47, 143, 221, 0.3)');
+    gradient.addColorStop(0.55, 'rgba(112, 190, 242, 0.74)');
+    gradient.addColorStop(1, 'rgba(224, 244, 255, 0.94)');
     ctx.fillStyle = gradient;
-    ctx.shadowColor = 'rgba(111, 255, 184, 0.45)';
+    ctx.shadowColor = 'rgba(47, 143, 221, 0.42)';
     ctx.shadowBlur = active ? 7 : 2;
 
     for (let index = 0; index < barCount; index += 1) {
@@ -56,7 +56,7 @@ export function startTitleWave(canvas: HTMLCanvasElement): () => void {
 
     ctx.globalAlpha = 0.5;
     ctx.shadowBlur = 0;
-    ctx.fillStyle = 'rgba(160, 255, 208, 0.28)';
+    ctx.fillStyle = 'rgba(112, 190, 242, 0.24)';
     ctx.fillRect(0, height - 1, width, 1);
     ctx.globalAlpha = 1;
     tick += 1;
