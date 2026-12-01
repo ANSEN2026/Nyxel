@@ -3274,9 +3274,78 @@ label {
   padding-left: 0;
 }
 
+.model-view.uv-mode.uv-toolkit-open .model-body {
+  padding-right: 286px;
+}
+
 .model-view.uv-mode .material-panel,
 .model-view.uv-mode .model-scene-panel {
   display: none;
+}
+
+.uv-toolkit {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 27;
+  width: 286px;
+  display: none;
+  flex-direction: column;
+  overflow: hidden;
+  border-left: 1px solid var(--border-strong);
+  background: var(--panel);
+}
+
+.model-view.uv-mode.uv-toolkit-open .uv-toolkit {
+  display: flex;
+}
+
+.uv-toolkit-body {
+  gap: 10px;
+}
+
+.uv-action-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 4px 0 2px;
+}
+
+.uv-action-row button,
+.uv-action-row select {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 25px;
+  padding: 3px 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--panel-2, rgba(255, 255, 255, 0.04));
+  color: var(--text);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.uv-action-row button:hover,
+.uv-action-row select:hover {
+  border-color: var(--accent-border);
+  color: var(--accent-fg);
+}
+
+.uv-toolkit .material-control-row em {
+  color: var(--muted);
+  font-size: 10px;
+  font-style: normal;
+}
+
+.uv-toolkit .material-hint {
+  margin-top: 5px;
+}
+
+.uv-select-mode {
+  width: 100%;
 }
 
 .model-view.uv-mode .model-warning {

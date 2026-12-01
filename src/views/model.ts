@@ -49,7 +49,24 @@ interface UvTriangle {
   v1: number;
   u2: number;
   v2: number;
+  ia: number;
+  ib: number;
+  ic: number;
   oob: boolean;
+}
+
+interface UvEdge {
+  key: string;
+  mesh: THREE.Mesh;
+  a: number;
+  b: number;
+  posKeyA: string;
+  posKeyB: string;
+  ua: number;
+  va: number;
+  ub: number;
+  vb: number;
+  triangles: UvTriangle[];
 }
 
 type MaterialChannel = 'rgba' | 'r' | 'g' | 'b' | 'a' | 'l';
@@ -124,6 +141,7 @@ interface ModelGeometrySnapshot {
   uuid: string;
   position: Float32Array;
   uvs: Map<string, Float32Array>;
+  geometry?: THREE.BufferGeometry;
 }
 
 interface ModelEntryState {
@@ -314,6 +332,7 @@ export class ModelView {
     solid: THREE.MeshBasicMaterial;
     texture: THREE.MeshBasicMaterial;
   };
+  private uvGridLines: THREE.LineSegments;
   private uvLineGroup = new THREE.Group();
   private uvSelectionGroup = new THREE.Group();
   private modelSelectionGroup = new THREE.Group();
@@ -364,13 +383,25 @@ export class ModelView {
   private uvTileLabels: HTMLElement;
   private uvRulersToggle: HTMLInputElement;
   private uvRulersVisible = true;
+  private uvToolkit: HTMLElement;
+  private uvMoveU: HTMLInputElement;
+  private uvMoveV: HTMLInputElement;
+  private uvRotateAngle: HTMLInputElement;
+  private uvScaleU: HTMLInputElement;
+  private uvScaleV: HTMLInputElement;
+  private uvExportFormat: HTMLSelectElement;
   private uvBgMode: UvBackground = 'checker';
   private uvTriangles: UvTriangle[] = [];
+  private uvEdges: UvEdge[] = [];
+  private uvEdgeMap = new Map<string, UvEdge>();
   private uvOobCount = 0;
   private uvMeshCount = 0;
   private uvDataBuilt = false;
+  private uvSelectMode: 'face' | 'edge' = 'face';
+  private uvToolkitOpen = false;
   private selectedUv: UvTriangle | null = null;
   private selectedUvTriangles: UvTriangle[] = [];
+  private selectedUvEdges: UvEdge[] = [];
   private raycaster = new THREE.Raycaster();
 
   private callbacks: ViewCallbacks;
@@ -411,6 +442,7 @@ export class ModelView {
             <input type="checkbox" id="uv-rulers-toggle" checked>
             <span>标尺</span>
           </label>
+          <button data-action="uv-toolkit" class="uv-toolkit-toggle">UV 工具</button>
           <button data-action="uv-tiles" id="uv-tiles">2×2</button>
           <button data-action="uv-overlap">重叠检测</button>
         </span>
@@ -628,6 +660,107 @@ export class ModelView {
             <div class="material-hint">仅影响模型预览材质，不改动原始贴图。</div>
           </div>
         </aside>
+        <aside class="uv-toolkit" id="uv-toolkit">
+          <div class="material-panel-head">
+            <div class="material-panel-title">
+              <strong>UV 工具</strong>
+              <span>UV TOOLKIT</span>
+            </div>
+            <button type="button" data-uv-toolkit-close title="关闭">×</button>
+          </div>
+          <div class="material-panel-body uv-toolkit-body">
+            <section class="material-group">
+              <div class="material-group-title">选择</div>
+              <div class="segmented uv-select-mode">
+                <button type="button" data-uv-select="face" class="active">面</button>
+                <button type="button" data-uv-select="edge">UV 边</button>
+              </div>
+              <div class="material-hint">右键 UV 打开 / 关闭此栏。未选面或边时，变换作用于整个模型。</div>
+            </section>
+            <section class="material-group">
+              <div class="material-group-title">变换</div>
+              <label class="material-control-row">
+                <span>U 移动</span>
+                <input id="uv-move-u" class="material-number" type="number" step="0.01" value="0">
+              </label>
+              <label class="material-control-row">
+                <span>V 移动</span>
+                <input id="uv-move-v" class="material-number" type="number" step="0.01" value="0">
+              </label>
+              <div class="uv-action-row">
+                <button type="button" data-uv-move>应用移动</button>
+              </div>
+              <label class="material-control-row">
+                <span>旋转</span>
+                <input id="uv-rotate-angle" class="material-number" type="number" step="1" value="90">
+                <em>°</em>
+              </label>
+              <div class="uv-action-row">
+                <button type="button" data-uv-rotate="90">顺时针 90°</button>
+                <button type="button" data-uv-rotate="-90">逆时针 90°</button>
+                <button type="button" data-uv-apply-rotate>按角度旋转</button>
+              </div>
+              <label class="material-control-row">
+                <span>U 缩放</span>
+                <input id="uv-scale-u" class="material-number" type="number" step="0.01" value="1">
+              </label>
+              <label class="material-control-row">
+                <span>V 缩放</span>
+                <input id="uv-scale-v" class="material-number" type="number" step="0.01" value="1">
+              </label>
+              <div class="uv-action-row">
+                <button type="button" data-uv-apply-scale>应用缩放</button>
+              </div>
+            </section>
+            <section class="material-group">
+              <div class="material-group-title">方向</div>
+              <div class="uv-action-row">
+                <button type="button" data-uv-flip="u">水平翻转 U</button>
+                <button type="button" data-uv-flip="v">垂直翻转 V</button>
+              </div>
+              <div class="uv-action-row">
+                <button type="button" data-uv-rotate="180">旋转 180°</button>
+              </div>
+            </section>
+            <section class="material-group">
+              <div class="material-group-title">Cut / Sew</div>
+              <div class="uv-action-row">
+                <button type="button" data-uv-action="cut">分割选中 UV 边</button>
+                <button type="button" data-uv-action="sew">缝合选中 UV 边</button>
+              </div>
+              <div class="material-hint">先切到「UV 边」模式选择边。FBX 独立面模型可直接移动 UV；Cut 用于索引网格，Sew 会合并选中边两侧的 UV。</div>
+            </section>
+            <section class="material-group">
+              <div class="material-group-title">对齐</div>
+              <div class="uv-action-row">
+                <button type="button" data-uv-align="umin">左对齐</button>
+                <button type="button" data-uv-align="umax">右对齐</button>
+                <button type="button" data-uv-align="vmin">下对齐</button>
+                <button type="button" data-uv-align="vmax">上对齐</button>
+              </div>
+              <div class="uv-action-row">
+                <button type="button" data-uv-align="ucenter">U 居中</button>
+                <button type="button" data-uv-align="vcenter">V 居中</button>
+              </div>
+            </section>
+            <section class="material-group">
+              <div class="material-group-title">整理</div>
+              <div class="uv-action-row">
+                <button type="button" data-uv-normalize>归一化到 0–1</button>
+              </div>
+            </section>
+            <section class="material-group">
+              <div class="material-group-title">导出</div>
+              <div class="uv-action-row">
+                <select id="uv-export-format" title="导出格式">
+                  <option value="fbx" selected>FBX</option>
+                  <option value="obj">OBJ</option>
+                </select>
+                <button type="button" data-uv-export>导出模型</button>
+              </div>
+            </section>
+          </div>
+        </aside>
         <div class="model-marquee hidden" id="model-marquee"></div>
         <div class="view-empty"><strong>打开或拖入 FBX 文件</strong><span>支持 .fbx · 可切换 Y-up / Z-up</span></div>
         <div class="model-stats hidden"></div>
@@ -753,6 +886,13 @@ export class ModelView {
     this.uvRulerLeft = this.element.querySelector('#uv-ruler-left') as HTMLElement;
     this.uvTileLabels = this.element.querySelector('#uv-tile-labels') as HTMLElement;
     this.uvRulersToggle = this.element.querySelector('#uv-rulers-toggle') as HTMLInputElement;
+    this.uvToolkit = this.element.querySelector('#uv-toolkit') as HTMLElement;
+    this.uvMoveU = this.element.querySelector('#uv-move-u') as HTMLInputElement;
+    this.uvMoveV = this.element.querySelector('#uv-move-v') as HTMLInputElement;
+    this.uvRotateAngle = this.element.querySelector('#uv-rotate-angle') as HTMLInputElement;
+    this.uvScaleU = this.element.querySelector('#uv-scale-u') as HTMLInputElement;
+    this.uvScaleV = this.element.querySelector('#uv-scale-v') as HTMLInputElement;
+    this.uvExportFormat = this.element.querySelector('#uv-export-format') as HTMLSelectElement;
     this.marquee = this.element.querySelector('#model-marquee') as HTMLElement;
 
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: false });
@@ -846,6 +986,19 @@ export class ModelView {
     this.uvBgPlane = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.uvBgMaterials.checker);
     this.uvBgPlane.position.z = -0.5;
     this.uvBgPlane.renderOrder = -20;
+
+    this.uvGridLines = new THREE.LineSegments(
+      new THREE.BufferGeometry(),
+      new THREE.LineBasicMaterial({
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.75,
+        depthTest: false,
+        toneMapped: false
+      })
+    );
+    this.uvGridLines.renderOrder = -10;
+    this.uvGridLines.frustumCulled = false;
 
     const borderGeometry = new THREE.BufferGeometry().setFromPoints([
       new THREE.Vector3(-1, -1, 0),
@@ -942,6 +1095,7 @@ export class ModelView {
 
     this.uvScene.add(
       this.uvBgPlane,
+      this.uvGridLines,
       border,
       this.uvTileGrid,
       uAxis,
@@ -1085,6 +1239,42 @@ export class ModelView {
       this.uvRulersVisible = this.uvRulersToggle.checked;
       this.uvRulers.classList.toggle('hide-scales', !this.uvRulersVisible);
     });
+    this.element.querySelector('[data-action="uv-toolkit"]')?.addEventListener('click', () => {
+      this.setUvToolkitOpen(!this.uvToolkitOpen);
+    });
+    this.uvToolkit.querySelector('[data-uv-toolkit-close]')?.addEventListener('click', () => {
+      this.setUvToolkitOpen(false);
+    });
+    this.uvToolkit.querySelectorAll<HTMLElement>('[data-uv-select]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const mode = button.dataset.uvSelect === 'edge' ? 'edge' : 'face';
+        this.setUvSelectMode(mode);
+      });
+    });
+    this.uvToolkit.querySelector('[data-uv-move]')?.addEventListener('click', () => this.applyUvMove());
+    this.uvToolkit.querySelector('[data-uv-apply-rotate]')?.addEventListener('click', () => {
+      this.applyUvRotate(Number(this.uvRotateAngle.value) || 0);
+    });
+    this.uvToolkit.querySelectorAll<HTMLElement>('[data-uv-rotate]').forEach((button) => {
+      button.addEventListener('click', () => this.applyUvRotate(Number(button.dataset.uvRotate) || 0));
+    });
+    this.uvToolkit.querySelector('[data-uv-apply-scale]')?.addEventListener('click', () => this.applyUvScale());
+    this.uvToolkit.querySelectorAll<HTMLElement>('[data-uv-flip]').forEach((button) => {
+      button.addEventListener('click', () => this.applyUvFlip(button.dataset.uvFlip === 'v' ? 'v' : 'u'));
+    });
+    this.uvToolkit.querySelectorAll<HTMLElement>('[data-uv-action]').forEach((button) => {
+      button.addEventListener('click', () => {
+        if (button.dataset.uvAction === 'cut') this.cutSelectedUvEdges();
+        else this.sewSelectedUvEdges();
+      });
+    });
+    this.uvToolkit.querySelectorAll<HTMLElement>('[data-uv-align]').forEach((button) => {
+      button.addEventListener('click', () => this.alignSelectedUvs(button.dataset.uvAlign ?? ''));
+    });
+    this.uvToolkit.querySelector('[data-uv-normalize]')?.addEventListener('click', () => this.normalizeSelectedUvs());
+    this.uvToolkit.querySelector('[data-uv-export]')?.addEventListener('click', () => {
+      void this.exportSelectedModel(this.uvExportFormat.value === 'obj' ? 'obj' : 'fbx');
+    });
     this.element.querySelector('[data-action="uv-overlap"]')?.addEventListener('click', () => {
       this.detectOverlap();
     });
@@ -1145,6 +1335,9 @@ export class ModelView {
 
     this.canvas.addEventListener('contextmenu', (event) => {
       event.preventDefault();
+      if (this.mode === 'uv' && !event.altKey) {
+        this.setUvToolkitOpen(!this.uvToolkitOpen);
+      }
     });
 
     this.canvas.addEventListener('wheel', (event) => {
@@ -1519,6 +1712,7 @@ export class ModelView {
     this.filePath = filePath;
     this.fileSize = entry.size;
     this.uvDataBuilt = false;
+    this.clearSelection();
     this.refreshUvChannels();
     this.element.querySelectorAll('[data-up]').forEach((button) => {
       button.classList.toggle('active', (button as HTMLElement).dataset.up === axis);
@@ -1530,7 +1724,6 @@ export class ModelView {
     this.syncTransformGizmo();
 
     if (this.mode === 'uv') {
-      this.clearUvData();
       this.ensureUvData();
       this.fitUv();
       this.updateUvBackground();
@@ -1630,7 +1823,6 @@ export class ModelView {
     this.callbacks.status.set(entry.name, this.statsText());
     this.updateStats();
     if (this.mode === 'uv') {
-      this.clearUvData();
       this.ensureUvData();
       this.fitUv();
       this.updateUvBackground();
@@ -1763,6 +1955,7 @@ export class ModelView {
 
     this.canvas.addEventListener('contextmenu', (event) => {
       event.preventDefault();
+      if (this.mode === 'uv') return;
       const entry = this.modelEntryAt(event.clientX, event.clientY);
       if (entry) {
         this.selectModelEntry(entry.id);
@@ -2004,14 +2197,14 @@ export class ModelView {
     this.callbacks.toast(`已定位到：${entry.name}`, 'info');
   }
 
-  private async exportSelectedModel(): Promise<void> {
+  private async exportSelectedModel(formatOverride?: 'fbx' | 'obj'): Promise<void> {
     const entry = this.selectedModelEntry() ?? this.activeModelEntry();
     if (!entry) {
       this.callbacks.toast('请先选择要导出的模型', 'info');
       return;
     }
-    const format = this.referenceExportFormat.value === 'obj' ? 'obj' : 'fbx';
-    const safeName = entry.name.replace(/[\\/:*?"<>|]+/g, '_') || '模型';
+    const format = formatOverride ?? (this.referenceExportFormat.value === 'obj' ? 'obj' : 'fbx');
+    const safeName = (entry.name.replace(/\.fbx$/i, '') || entry.name).replace(/[\\/:*?"<>|]+/g, '_') || '模型';
     try {
       if (format === 'obj') {
         const text = new OBJExporter().parse(entry.root);
@@ -2219,7 +2412,6 @@ export class ModelView {
     if (this.model === entry.object) {
       this.refreshUvChannels();
       if (this.mode === 'uv') {
-        this.clearUvData();
         this.ensureUvData();
         this.fitUv();
         this.updateUvBackground();
@@ -2251,7 +2443,8 @@ export class ModelView {
       snapshots.push({
         uuid: mesh.uuid,
         position: new Float32Array(position.array as ArrayLike<number>),
-        uvs
+        uvs,
+        geometry: mesh.geometry.clone()
       });
     });
     return snapshots;
@@ -2387,6 +2580,12 @@ export class ModelView {
       if (!mesh.isMesh || !mesh.geometry) return;
       const snapshot = byUuid.get(mesh.uuid);
       if (!snapshot) return;
+      if (snapshot.geometry) {
+        const previous = mesh.geometry;
+        mesh.geometry = snapshot.geometry.clone();
+        previous.dispose();
+        return;
+      }
       const position = mesh.geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
       if (position && position.array.length === snapshot.position.length) {
         (position.array as Float32Array).set(snapshot.position);
@@ -2436,6 +2635,7 @@ export class ModelView {
         if (state.uvNormalized) this.uvNormalizedModels.add(entry.id);
         else this.uvNormalizedModels.delete(entry.id);
       }
+      this.radialBaselines.clear();
       this.activeModelId = snapshot.activeModelId;
       this.selectedModelId = snapshot.selectedModelId;
       this.model = this.activeModelEntry()?.object ?? null;
@@ -2465,7 +2665,6 @@ export class ModelView {
       this.fileLabel.textContent = active?.name ?? '未加载';
       if (active) this.callbacks.renameModelTitle(active.name);
       if (this.mode === 'uv' && active) {
-        this.clearUvData();
         this.ensureUvData();
         this.fitUv();
         this.updateUvBackground();
@@ -3472,9 +3671,15 @@ export class ModelView {
     else this.fit();
   }
 
+  private uvViewportSize(): { width: number; height: number } {
+    return {
+      width: Math.max(1, this.canvas.clientWidth || this.body.clientWidth),
+      height: Math.max(1, this.canvas.clientHeight || this.body.clientHeight)
+    };
+  }
+
   private fitUv(): void {
-    const width = Math.max(1, this.body.clientWidth);
-    const height = Math.max(1, this.body.clientHeight);
+    const { width, height } = this.uvViewportSize();
     const span = this.uvTiles ? 2 : 1;
     this.uvZoom = Math.min(1, width / height) / span;
     this.uvCenter.set(this.uvTiles ? 1 : 0, this.uvTiles ? 1 : 0);
@@ -3482,8 +3687,7 @@ export class ModelView {
   }
 
   private updateUvCamera(): void {
-    const width = Math.max(1, this.body.clientWidth);
-    const height = Math.max(1, this.body.clientHeight);
+    const { width, height } = this.uvViewportSize();
     const aspect = width / height;
     const halfH = 1 / this.uvZoom;
     const halfW = aspect / this.uvZoom;
@@ -3492,7 +3696,74 @@ export class ModelView {
     this.uvCamera.top = this.uvCenter.y + halfH;
     this.uvCamera.bottom = this.uvCenter.y - halfH;
     this.uvCamera.updateProjectionMatrix();
+    this.updateUvBackgroundPlane();
+    this.updateUvGrid();
     this.updateUvRulers();
+  }
+
+  private updateUvBackgroundPlane(): void {
+    const left = this.uvCamera.left;
+    const right = this.uvCamera.right;
+    const bottom = this.uvCamera.bottom;
+    const top = this.uvCamera.top;
+    const width = right - left;
+    const height = top - bottom;
+    this.uvBgPlane.scale.set(width / 2, height / 2, 1);
+    this.uvBgPlane.position.set((left + right) / 2, (bottom + top) / 2, -0.5);
+    const checker = this.uvBgMaterials.checker.map as THREE.Texture | null;
+    if (checker) {
+      checker.wrapS = THREE.RepeatWrapping;
+      checker.wrapT = THREE.RepeatWrapping;
+      checker.repeat.set(Math.max(0.001, width / 2), Math.max(0.001, height / 2));
+      checker.offset.set((left + 1) / 2, (bottom + 1) / 2);
+      checker.needsUpdate = true;
+    }
+  }
+
+  private updateUvGrid(): void {
+    if (this.mode !== 'uv') {
+      this.uvGridLines.visible = false;
+      return;
+    }
+    const left = this.uvCamera.left;
+    const right = this.uvCamera.right;
+    const bottom = this.uvCamera.bottom;
+    const top = this.uvCamera.top;
+    const uMin = (left + 1) / 2;
+    const uMax = (right + 1) / 2;
+    const vMin = (bottom + 1) / 2;
+    const vMax = (top + 1) / 2;
+    const span = Math.max(uMax - uMin, vMax - vMin, 1e-6);
+    const target = span / 12;
+    const power = Math.pow(10, Math.floor(Math.log10(target)));
+    const steps = [1, 2, 5, 10].map((factor) => factor * power);
+    const step = steps.find((value) => value >= target) ?? power * 10;
+    const positions: number[] = [];
+    const colors: number[] = [];
+    const minor = new THREE.Color(0x3d4b5d);
+    const major = new THREE.Color(0x6b7f96);
+    const pushLine = (x1: number, y1: number, x2: number, y2: number, value: number): void => {
+      const isMajor = Math.abs(value / (step * 5) - Math.round(value / (step * 5))) < 1e-6;
+      const color = isMajor ? major : minor;
+      positions.push(x1, y1, -0.49, x2, y2, -0.49);
+      colors.push(color.r, color.g, color.b, color.r, color.g, color.b);
+    };
+    const startU = Math.ceil(uMin / step) * step;
+    for (let u = startU; u <= uMax + 1e-9; u += step) {
+      const x = u * 2 - 1;
+      pushLine(x, vMin * 2 - 1, x, vMax * 2 - 1, u);
+    }
+    const startV = Math.ceil(vMin / step) * step;
+    for (let v = startV; v <= vMax + 1e-9; v += step) {
+      const y = v * 2 - 1;
+      pushLine(uMin * 2 - 1, y, uMax * 2 - 1, y, v);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    this.uvGridLines.geometry.dispose();
+    this.uvGridLines.geometry = geometry;
+    this.uvGridLines.visible = true;
   }
 
   private uvChannelLabel(channel: string): string {
@@ -3643,6 +3914,8 @@ export class ModelView {
     if (this.mode === mode) return;
     this.mode = mode;
     this.element.classList.toggle('uv-mode', mode === 'uv');
+    this.element.classList.toggle('uv-toolkit-open', mode === 'uv' && this.uvToolkitOpen);
+    this.uvGridLines.visible = mode === 'uv';
     this.controls.enabled = mode === '3d' && this.altHeld;
     this.syncTransformGizmo();
     this.updateNavCursor();
@@ -3712,6 +3985,8 @@ export class ModelView {
   private buildUvGeometry(): void {
     this.clearUvLines();
     this.uvTriangles = [];
+    this.uvEdges = [];
+    this.uvEdgeMap = new Map();
     this.uvOobCount = 0;
     this.uvMeshCount = 0;
     if (!this.model || !this.uvChannels.includes(this.uvChannel)) {
@@ -3725,6 +4000,50 @@ export class ModelView {
     const colors: number[] = [];
     const faceColor = new THREE.Color(UV_LINE_COLOR);
     const outOfBounds = new THREE.Color(UV_OUT_OF_BOUNDS);
+    const positionKeyCache = new Map<string, string>();
+    const positionKey = (mesh: THREE.Mesh, posAttr: THREE.BufferAttribute, index: number): string => {
+      const cacheKey = `${mesh.uuid}:${index}`;
+      const cached = positionKeyCache.get(cacheKey);
+      if (cached) return cached;
+      const key = `${posAttr.getX(index).toFixed(5)},${posAttr.getY(index).toFixed(5)},${posAttr.getZ(index).toFixed(5)}`;
+      positionKeyCache.set(cacheKey, key);
+      return key;
+    };
+    const addEdge = (
+      mesh: THREE.Mesh,
+      posAttr: THREE.BufferAttribute,
+      triangle: UvTriangle,
+      ia: number,
+      ib: number,
+      ua: number,
+      va: number,
+      ub: number,
+      vb: number
+    ): void => {
+      const posKeyA = positionKey(mesh, posAttr, ia);
+      const posKeyB = positionKey(mesh, posAttr, ib);
+      const key = `${mesh.uuid}:${posKeyA < posKeyB ? posKeyA : posKeyB}:${posKeyA < posKeyB ? posKeyB : posKeyA}`;
+      const existing = this.uvEdgeMap.get(key);
+      if (existing) {
+        if (!existing.triangles.includes(triangle)) existing.triangles.push(triangle);
+        return;
+      }
+      const edge: UvEdge = {
+        key,
+        mesh,
+        a: ia,
+        b: ib,
+        posKeyA,
+        posKeyB,
+        ua,
+        va,
+        ub,
+        vb,
+        triangles: [triangle]
+      };
+      this.uvEdgeMap.set(key, edge);
+      this.uvEdges.push(edge);
+    };
 
     this.model.traverse((child) => {
       const mesh = child as THREE.Mesh;
@@ -3732,6 +4051,7 @@ export class ModelView {
       const uvAttr = mesh.geometry.getAttribute(this.uvChannel);
       const posAttr = mesh.geometry.getAttribute('position');
       if (!uvAttr || !posAttr) return;
+      if (!(uvAttr instanceof THREE.BufferAttribute) || !(posAttr instanceof THREE.BufferAttribute)) return;
 
       this.uvMeshCount += 1;
       const index = mesh.geometry.index;
@@ -3778,7 +4098,7 @@ export class ModelView {
           color.r, color.g, color.b, color.r, color.g, color.b
         );
 
-        this.uvTriangles.push({
+        const triangle: UvTriangle = {
           mesh,
           faceIndex: face,
           materialIndex,
@@ -3788,8 +4108,15 @@ export class ModelView {
           v1,
           u2,
           v2,
+          ia,
+          ib,
+          ic,
           oob
-        });
+        };
+        this.uvTriangles.push(triangle);
+        addEdge(mesh, posAttr, triangle, ia, ib, u0, v0, u1, v1);
+        addEdge(mesh, posAttr, triangle, ib, ic, u1, v1, u2, v2);
+        addEdge(mesh, posAttr, triangle, ic, ia, u2, v2, u0, v0);
       }
     });
 
@@ -3837,7 +4164,8 @@ export class ModelView {
   private updateUvTiles(): void {
     const show = this.uvTiles && !!this.uvBaseLines;
     this.uvTileGrid.visible = show;
-    for (const mesh of this.uvBgTileMeshes) mesh.visible = show;
+    // The full-view background already covers every quadrant.
+    for (const mesh of this.uvBgTileMeshes) mesh.visible = false;
     const showOverlap = show && !!this.uvOverlapTexture;
     for (const mesh of this.uvOverlapTileMeshes) mesh.visible = showOverlap;
     this.uvTileLabels.classList.toggle('hidden', !show);
@@ -3865,8 +4193,7 @@ export class ModelView {
     this.uvRulers.classList.toggle('hidden', !visible);
     if (!visible) return;
 
-    const width = Math.max(1, this.body.clientWidth);
-    const height = Math.max(1, this.body.clientHeight);
+    const { width, height } = this.uvViewportSize();
     const left = this.uvCamera.left;
     const right = this.uvCamera.right;
     const bottom = this.uvCamera.bottom;
@@ -3952,6 +4279,8 @@ export class ModelView {
     this.clearOverlap();
     this.clearSelection();
     this.uvTriangles = [];
+    this.uvEdges = [];
+    this.uvEdgeMap.clear();
     this.uvOobCount = 0;
     this.uvMeshCount = 0;
     this.uvChannels = [];
@@ -4073,7 +4402,10 @@ export class ModelView {
       return;
     }
 
-    if (this.selectedUvTriangles.length > 1) {
+    if (this.uvSelectMode === 'edge' && this.selectedUvEdges.length) {
+      this.uvHudInfo.textContent = `${this.uvChannelLabel(this.uvChannel)} · 已选 ${this.selectedUvEdges.length.toLocaleString()} 条 UV 边`;
+      this.uvHudDetail.textContent = `相邻 ${this.selectedUvTriangles.length.toLocaleString()} 个面 · Shift 加选 · Ctrl 减选 · 右侧可 Cut / Sew`;
+    } else if (this.selectedUvTriangles.length > 1) {
       const totalArea = this.selectedUvTriangles.reduce((sum, triangle) => sum + this.uvArea(triangle), 0);
       this.uvHudInfo.textContent = `${this.uvChannelLabel(this.uvChannel)} · 已选 ${this.selectedUvTriangles.length.toLocaleString()} 个面`;
       this.uvHudDetail.textContent = `UV 总面积 ${totalArea.toExponential(2)} · Shift 加选 · Ctrl 减选 · 左键框选`;
@@ -4092,7 +4424,9 @@ export class ModelView {
       this.uvHudDetail.textContent = parts.join(' · ');
     } else {
       this.uvHudInfo.textContent = `${this.uvChannelLabel(this.uvChannel)} · ${this.uvTriangles.length.toLocaleString()} 面 · ${this.uvMeshCount} 个网格`;
-      this.uvHudDetail.textContent = '滚轮缩放 · Alt+中键平移 · Alt+右键缩放 · 左键点击 / 框选';
+      this.uvHudDetail.textContent = this.uvSelectMode === 'edge'
+        ? 'UV 边模式 · 左键点边 / 框选 · Shift 加选 · Ctrl 减选'
+        : '滚轮缩放 · Alt+中键平移 · Alt+右键缩放 · 左键点击 / 框选';
     }
 
     if (this.uvOverlapBusy) {
@@ -4105,6 +4439,355 @@ export class ModelView {
     } else {
       this.uvHudOverlap.textContent = '';
     }
+  }
+
+  private setUvToolkitOpen(open: boolean): void {
+    this.uvToolkitOpen = open;
+    this.element.classList.toggle('uv-toolkit-open', open && this.mode === 'uv');
+    this.element.querySelector('[data-action="uv-toolkit"]')?.classList.toggle('active', open);
+    if (this.mode === 'uv') {
+      requestAnimationFrame(() => this.resize());
+    }
+  }
+
+  private setUvSelectMode(mode: 'face' | 'edge'): void {
+    if (this.uvSelectMode === mode) return;
+    this.uvSelectMode = mode;
+    this.uvToolkit.querySelectorAll<HTMLElement>('[data-uv-select]').forEach((button) => {
+      button.classList.toggle('active', button.dataset.uvSelect === mode);
+    });
+    this.clearSelection();
+    this.updateUvHud();
+  }
+
+  private uvEditTriangles(): UvTriangle[] {
+    return this.selectedUvTriangles.length ? this.selectedUvTriangles : this.uvTriangles;
+  }
+
+  private uvFaceKey(triangle: UvTriangle): string {
+    return `${triangle.mesh.uuid}:${triangle.faceIndex}`;
+  }
+
+  private uvSelectionBounds(triangles: UvTriangle[]): { minU: number; minV: number; maxU: number; maxV: number; centerU: number; centerV: number } | null {
+    if (!triangles.length) return null;
+    let minU = Infinity;
+    let minV = Infinity;
+    let maxU = -Infinity;
+    let maxV = -Infinity;
+    for (const triangle of triangles) {
+      for (const [u, v] of [[triangle.u0, triangle.v0], [triangle.u1, triangle.v1], [triangle.u2, triangle.v2]]) {
+        minU = Math.min(minU, u);
+        minV = Math.min(minV, v);
+        maxU = Math.max(maxU, u);
+        maxV = Math.max(maxV, v);
+      }
+    }
+    return { minU, minV, maxU, maxV, centerU: (minU + maxU) / 2, centerV: (minV + maxV) / 2 };
+  }
+
+  private uvCornerIndices(triangles: UvTriangle[]): Map<THREE.Mesh, Set<number>> {
+    const corners = new Map<THREE.Mesh, Set<number>>();
+    for (const triangle of triangles) {
+      let set = corners.get(triangle.mesh);
+      if (!set) {
+        set = new Set<number>();
+        corners.set(triangle.mesh, set);
+      }
+      set.add(triangle.ia);
+      set.add(triangle.ib);
+      set.add(triangle.ic);
+    }
+    return corners;
+  }
+
+  private uvVertexKey(mesh: THREE.Mesh, index: number, posAttr?: THREE.BufferAttribute): string {
+    const position = posAttr ?? mesh.geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
+    if (!position) return `${mesh.uuid}:${index}`;
+    return `${position.getX(index).toFixed(5)},${position.getY(index).toFixed(5)},${position.getZ(index).toFixed(5)}`;
+  }
+
+  private afterUvEdit(faceKeys: string[], edgeKeys: string[]): void {
+    this.uvDataBuilt = false;
+    this.clearOverlap();
+    this.buildUvGeometry();
+    const faceMap = new Map(this.uvTriangles.map((triangle) => [this.uvFaceKey(triangle), triangle]));
+    if (this.uvSelectMode === 'edge' && edgeKeys.length) {
+      this.selectedUvEdges = edgeKeys
+        .map((key) => this.uvEdgeMap.get(key))
+        .filter((edge): edge is UvEdge => Boolean(edge));
+      const triangles = new Set<UvTriangle>();
+      for (const edge of this.selectedUvEdges) {
+        for (const triangle of edge.triangles) triangles.add(triangle);
+      }
+      this.selectedUvTriangles = [...triangles];
+    } else if (faceKeys.length) {
+      this.selectedUvEdges = [];
+      this.selectedUvTriangles = faceKeys
+        .map((key) => faceMap.get(key))
+        .filter((triangle): triangle is UvTriangle => Boolean(triangle));
+    } else {
+      this.selectedUvEdges = [];
+      this.selectedUvTriangles = [];
+    }
+    this.selectedUv = this.selectedUvTriangles[this.selectedUvTriangles.length - 1] ?? null;
+    this.rebuildSelectionVisuals();
+    this.updateUvHud();
+    this.updateStats();
+    this.callbacks.status.set(this.fileName, this.statsText());
+  }
+
+  private applyUvTransform(
+    transform: (u: number, v: number, centerU: number, centerV: number) => [number, number],
+    message: string
+  ): void {
+    const triangles = this.uvEditTriangles();
+    if (!triangles.length) {
+      this.callbacks.toast('当前 UV 通道没有可编辑的面', 'info');
+      return;
+    }
+    const bounds = this.uvSelectionBounds(triangles);
+    if (!bounds) return;
+    const corners = this.uvCornerIndices(triangles);
+    const faceKeys = this.selectedUvTriangles.map((triangle) => this.uvFaceKey(triangle));
+    const edgeKeys = this.selectedUvEdges.map((edge) => edge.key);
+    this.ensureModelGeometryCheckpoint();
+    let changed = 0;
+    for (const [mesh, indices] of corners) {
+      const uv = mesh.geometry.getAttribute(this.uvChannel) as THREE.BufferAttribute | undefined;
+      if (!uv) continue;
+      for (const index of indices) {
+        const u = uv.getX(index);
+        const v = uv.getY(index);
+        const [nextU, nextV] = transform(u, v, bounds.centerU, bounds.centerV);
+        if (Math.abs(nextU - u) > 1e-9 || Math.abs(nextV - v) > 1e-9) {
+          uv.setXY(index, nextU, nextV);
+          changed += 1;
+        }
+      }
+      uv.needsUpdate = true;
+    }
+    if (!changed) return;
+    this.geometryRevision += 1;
+    this.afterUvEdit(faceKeys, edgeKeys);
+    this.callbacks.toast(message, 'success');
+  }
+
+  private applyUvMove(): void {
+    const moveU = Number(this.uvMoveU.value) || 0;
+    const moveV = Number(this.uvMoveV.value) || 0;
+    if (Math.abs(moveU) < 1e-9 && Math.abs(moveV) < 1e-9) {
+      this.callbacks.toast('请输入 U / V 移动量', 'info');
+      return;
+    }
+    this.applyUvTransform((u, v) => [u + moveU, v + moveV], 'UV 已移动');
+  }
+
+  private applyUvRotate(angleDeg: number): void {
+    if (!Number.isFinite(angleDeg) || Math.abs(angleDeg) < 1e-6) return;
+    const angle = THREE.MathUtils.degToRad(angleDeg);
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    this.applyUvTransform((u, v, centerU, centerV) => {
+      const du = u - centerU;
+      const dv = v - centerV;
+      return [centerU + du * cos - dv * sin, centerV + du * sin + dv * cos];
+    }, `UV 已旋转 ${angleDeg}°`);
+  }
+
+  private applyUvScale(): void {
+    const scaleU = Number(this.uvScaleU.value) || 1;
+    const scaleV = Number(this.uvScaleV.value) || 1;
+    if (Math.abs(scaleU - 1) < 1e-9 && Math.abs(scaleV - 1) < 1e-9) return;
+    this.applyUvTransform((u, v, centerU, centerV) => [
+      centerU + (u - centerU) * scaleU,
+      centerV + (v - centerV) * scaleV
+    ], 'UV 已缩放');
+  }
+
+  private applyUvFlip(axis: 'u' | 'v'): void {
+    this.applyUvTransform((u, v, centerU, centerV) => (
+      axis === 'u'
+        ? [centerU * 2 - u, v]
+        : [u, centerV * 2 - v]
+    ), axis === 'u' ? '已水平翻转 U' : '已垂直翻转 V');
+  }
+
+  private alignSelectedUvs(kind: string): void {
+    if (!this.selectedUvTriangles.length) {
+      this.callbacks.toast('请先选择 UV 面或 UV 边', 'info');
+      return;
+    }
+    const bounds = this.uvSelectionBounds(this.selectedUvTriangles);
+    if (!bounds) return;
+    const alignU = kind === 'umin' ? bounds.minU : kind === 'umax' ? bounds.maxU : bounds.centerU;
+    const alignV = kind === 'vmin' ? bounds.minV : kind === 'vmax' ? bounds.maxV : bounds.centerV;
+    if (kind === 'umin' || kind === 'umax' || kind === 'ucenter') {
+      this.applyUvTransform((u, v) => [alignU, v], 'UV 已对齐');
+    } else if (kind === 'vmin' || kind === 'vmax' || kind === 'vcenter') {
+      this.applyUvTransform((u, v) => [u, alignV], 'UV 已对齐');
+    }
+  }
+
+  private normalizeSelectedUvs(): void {
+    const triangles = this.uvEditTriangles();
+    if (!triangles.length) {
+      this.callbacks.toast('当前 UV 通道没有可编辑的面', 'info');
+      return;
+    }
+    const bounds = this.uvSelectionBounds(triangles);
+    if (!bounds) return;
+    const rangeU = bounds.maxU - bounds.minU;
+    const rangeV = bounds.maxV - bounds.minV;
+    const span = Math.max(rangeU, rangeV);
+    if (span <= 1e-9) {
+      this.callbacks.toast('选中 UV 范围太小，无法归一化', 'info');
+      return;
+    }
+    const scale = 1 / span;
+    const offsetU = 0.5 - (bounds.minU + rangeU / 2) * scale;
+    const offsetV = 0.5 - (bounds.minV + rangeV / 2) * scale;
+    this.applyUvTransform((u, v) => [u * scale + offsetU, v * scale + offsetV], 'UV 已归一化到 0–1');
+  }
+
+  private splitUvTriangleFace(mesh: THREE.Mesh, triangle: UvTriangle): boolean {
+    const geometry = mesh.geometry;
+    const index = geometry.index;
+    if (!index) return false;
+    const position = geometry.getAttribute('position');
+    if (!position || !(position instanceof THREE.BufferAttribute)) return false;
+    for (const attribute of Object.values(geometry.attributes)) {
+      if (attribute instanceof THREE.InterleavedBufferAttribute) return false;
+    }
+    const baseIndex = position.count;
+    const start = triangle.faceIndex * 3;
+    const oldIndices = [index.getX(start), index.getX(start + 1), index.getX(start + 2)];
+    for (const name of Object.keys(geometry.attributes)) {
+      const attribute = geometry.attributes[name];
+      if (!(attribute instanceof THREE.BufferAttribute)) continue;
+      const itemSize = attribute.itemSize;
+      const source = attribute.array as unknown as { length: number; [index: number]: number; constructor: new (length: number) => unknown };
+      const next = new source.constructor(source.length + 3 * itemSize) as { [index: number]: number; set: (values: unknown) => void };
+      next.set(source);
+      for (let corner = 0; corner < 3; corner += 1) {
+        const from = oldIndices[corner] * itemSize;
+        const to = source.length + corner * itemSize;
+        for (let component = 0; component < itemSize; component += 1) {
+          next[to + component] = source[from + component];
+        }
+      }
+      const replacement = new THREE.BufferAttribute(next as unknown as Float32Array, itemSize, attribute.normalized);
+      replacement.setUsage(attribute.usage);
+      geometry.setAttribute(name, replacement);
+    }
+    index.setXYZ(start, baseIndex, baseIndex + 1, baseIndex + 2);
+    index.needsUpdate = true;
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    return true;
+  }
+
+  private cutSelectedUvEdges(): void {
+    if (!this.selectedUvEdges.length) {
+      this.callbacks.toast('请先切到 UV 边模式并选择要分割的边', 'info');
+      return;
+    }
+    const edgeCount = this.selectedUvEdges.length;
+    this.ensureModelGeometryCheckpoint();
+    const faces = new Map<string, UvTriangle>();
+    for (const edge of this.selectedUvEdges) {
+      const candidates = edge.triangles;
+      for (let index = candidates.length - 1; index >= 0; index -= 1) {
+        const triangle = candidates[index];
+        const key = this.uvFaceKey(triangle);
+        if (!faces.has(key)) {
+          faces.set(key, triangle);
+          break;
+        }
+      }
+    }
+    let splitFaces = 0;
+    for (const triangle of faces.values()) {
+      if (triangle.mesh.geometry.index) {
+        if (this.splitUvTriangleFace(triangle.mesh, triangle)) splitFaces += 1;
+      }
+    }
+    this.geometryRevision += 1;
+    this.uvDataBuilt = false;
+    this.clearOverlap();
+    this.buildUvGeometry();
+    this.clearSelection();
+    this.updateStats();
+    this.callbacks.status.set(this.fileName, this.statsText());
+    this.callbacks.toast(
+      splitFaces
+        ? `已分割 ${edgeCount.toLocaleString()} 条 UV 边，分离 ${splitFaces} 个面`
+        : '已分割选中 UV 边（模型面本来就是独立结构，可直接移动 UV）',
+      'success'
+    );
+  }
+
+  private sewSelectedUvEdges(): void {
+    if (!this.selectedUvEdges.length) {
+      this.callbacks.toast('请先切到 UV 边模式并选择要缝合的边', 'info');
+      return;
+    }
+    this.ensureModelGeometryCheckpoint();
+    const edgeKeys = this.selectedUvEdges.map((edge) => edge.key);
+    const groupsByMesh = new Map<THREE.Mesh, Map<string, number[]>>();
+    const groupFor = (mesh: THREE.Mesh): Map<string, number[]> => {
+      let groups = groupsByMesh.get(mesh);
+      if (groups) return groups;
+      groups = new Map<string, number[]>();
+      const uv = mesh.geometry.getAttribute(this.uvChannel) as THREE.BufferAttribute | undefined;
+      const position = mesh.geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
+      if (!uv) return groups;
+      for (let index = 0; index < uv.count; index += 1) {
+        const key = this.uvVertexKey(mesh, index, position);
+        const list = groups.get(key);
+        if (list) list.push(index);
+        else groups.set(key, [index]);
+      }
+      groupsByMesh.set(mesh, groups);
+      return groups;
+    };
+    const pairs = new Map<string, { mesh: THREE.Mesh; key: string }>();
+    for (const edge of this.selectedUvEdges) {
+      pairs.set(`${edge.mesh.uuid}:${edge.posKeyA}`, { mesh: edge.mesh, key: edge.posKeyA });
+      pairs.set(`${edge.mesh.uuid}:${edge.posKeyB}`, { mesh: edge.mesh, key: edge.posKeyB });
+    }
+    let changedPositions = 0;
+    for (const { mesh, key } of pairs.values()) {
+      const uv = mesh.geometry.getAttribute(this.uvChannel) as THREE.BufferAttribute | undefined;
+      if (!uv) continue;
+      const indices = groupFor(mesh).get(key);
+      if (!indices || indices.length < 2) continue;
+      let sumU = 0;
+      let sumV = 0;
+      for (const index of indices) {
+        sumU += uv.getX(index);
+        sumV += uv.getY(index);
+      }
+      const u = sumU / indices.length;
+      const v = sumV / indices.length;
+      let changed = false;
+      for (const index of indices) {
+        if (Math.abs(uv.getX(index) - u) > 1e-9 || Math.abs(uv.getY(index) - v) > 1e-9) {
+          uv.setXY(index, u, v);
+          changed = true;
+        }
+      }
+      if (changed) {
+        uv.needsUpdate = true;
+        changedPositions += 1;
+      }
+    }
+    if (!changedPositions) {
+      this.callbacks.toast('选中的 UV 边已经缝合', 'info');
+      return;
+    }
+    this.geometryRevision += 1;
+    this.afterUvEdit([], edgeKeys);
+    this.callbacks.toast(`已缝合 ${this.selectedUvEdges.length.toLocaleString()} 条 UV 边`, 'success');
   }
 
   private ensureOverlapWorker(): Worker {
@@ -4201,6 +4884,10 @@ export class ModelView {
 
   private pickUv(clientX: number, clientY: number, additive = false, subtractive = false): void {
     if (!this.uvTriangles.length) return;
+    if (this.uvSelectMode === 'edge') {
+      this.pickUvEdge(clientX, clientY, additive, subtractive);
+      return;
+    }
     const rect = this.canvas.getBoundingClientRect();
     const ndcX = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
     const ndcY = -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
@@ -4238,6 +4925,57 @@ export class ModelView {
     else if (!additive && !subtractive) this.clearSelection();
   }
 
+  private uvScreenPoint(u: number, v: number): { x: number; y: number } {
+    const rect = this.canvas.getBoundingClientRect();
+    const worldX = u * 2 - 1;
+    const worldY = v * 2 - 1;
+    return {
+      x: rect.left + ((worldX - this.uvCamera.left) / (this.uvCamera.right - this.uvCamera.left)) * rect.width,
+      y: rect.top + (1 - (worldY - this.uvCamera.bottom) / (this.uvCamera.top - this.uvCamera.bottom)) * rect.height
+    };
+  }
+
+  private distanceToSegment(
+    px: number,
+    py: number,
+    ax: number,
+    ay: number,
+    bx: number,
+    by: number
+  ): number {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lengthSq = dx * dx + dy * dy;
+    if (lengthSq <= 1e-9) return Math.hypot(px - ax, py - ay);
+    const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lengthSq));
+    return Math.hypot(px - (ax + dx * t), py - (ay + dy * t));
+  }
+
+  private uvTileOffsets(): Array<[number, number]> {
+    return this.uvTiles ? [[0, 0], [1, 0], [0, 1], [1, 1]] : [[0, 0]];
+  }
+
+  private pickUvEdge(clientX: number, clientY: number, additive: boolean, subtractive: boolean): void {
+    let nearest: UvEdge | null = null;
+    let nearestDistance = 8;
+    for (const edge of this.uvEdges) {
+      for (const [offsetU, offsetV] of this.uvTileOffsets()) {
+        const a = this.uvScreenPoint(edge.ua + offsetU, edge.va + offsetV);
+        const b = this.uvScreenPoint(edge.ub + offsetU, edge.vb + offsetV);
+        const distance = this.distanceToSegment(clientX, clientY, a.x, a.y, b.x, b.y);
+        if (distance < nearestDistance) {
+          nearestDistance = distance;
+          nearest = edge;
+        }
+      }
+    }
+    if (nearest) {
+      this.selectUvEdges([nearest], additive, subtractive);
+    } else if (!additive && !subtractive) {
+      this.clearSelection();
+    }
+  }
+
   private selectUvInMarquee(
     startX: number,
     startY: number,
@@ -4247,6 +4985,10 @@ export class ModelView {
     subtractive: boolean
   ): void {
     if (!this.uvTriangles.length) return;
+    if (this.uvSelectMode === 'edge') {
+      this.selectUvEdgesInMarquee(startX, startY, endX, endY, additive, subtractive);
+      return;
+    }
     const rect = this.canvas.getBoundingClientRect();
     const left = Math.min(startX, endX);
     const right = Math.max(startX, endX);
@@ -4287,6 +5029,41 @@ export class ModelView {
       }
     }
     this.selectUvTriangles(selected, additive, subtractive);
+  }
+
+  private selectUvEdgesInMarquee(
+    startX: number,
+    startY: number,
+    endX: number,
+    endY: number,
+    additive: boolean,
+    subtractive: boolean
+  ): void {
+    if (!this.uvEdges.length) return;
+    const left = Math.min(startX, endX);
+    const right = Math.max(startX, endX);
+    const top = Math.min(startY, endY);
+    const bottom = Math.max(startY, endY);
+    const dragRight = endX >= startX;
+    const selected: UvEdge[] = [];
+    for (const edge of this.uvEdges) {
+      for (const [offsetU, offsetV] of this.uvTileOffsets()) {
+        const a = this.uvScreenPoint(edge.ua + offsetU, edge.va + offsetV);
+        const b = this.uvScreenPoint(edge.ub + offsetU, edge.vb + offsetV);
+        const minX = Math.min(a.x, b.x);
+        const maxX = Math.max(a.x, b.x);
+        const minY = Math.min(a.y, b.y);
+        const maxY = Math.max(a.y, b.y);
+        const insideAll = a.x >= left && a.x <= right && a.y >= top && a.y <= bottom
+          && b.x >= left && b.x <= right && b.y >= top && b.y <= bottom;
+        const intersects = maxX >= left && minX <= right && maxY >= top && minY <= bottom;
+        if ((dragRight && insideAll) || (!dragRight && intersects)) {
+          selected.push(edge);
+          break;
+        }
+      }
+    }
+    this.selectUvEdges(selected, additive, subtractive);
   }
 
   private select3dInMarquee(
@@ -4483,6 +5260,7 @@ export class ModelView {
   }
 
   private selectUvTriangle(triangle: UvTriangle, additive = false, subtractive = false): void {
+    this.selectedUvEdges = [];
     if (subtractive) {
       this.selectedUvTriangles = this.selectedUvTriangles.filter((item) => item !== triangle);
       this.selectedUv = this.selectedUvTriangles[this.selectedUvTriangles.length - 1] ?? null;
@@ -4498,6 +5276,7 @@ export class ModelView {
   }
 
   private selectUvTriangles(triangles: UvTriangle[], additive = false, subtractive = false): void {
+    this.selectedUvEdges = [];
     if (subtractive) {
       const removed = new Set(triangles);
       this.selectedUvTriangles = this.selectedUvTriangles.filter((triangle) => !removed.has(triangle));
@@ -4512,9 +5291,79 @@ export class ModelView {
     this.updateUvHud();
   }
 
+  private selectUvEdges(edges: UvEdge[], additive = false, subtractive = false): void {
+    if (subtractive) {
+      const removed = new Set(edges);
+      this.selectedUvEdges = this.selectedUvEdges.filter((edge) => !removed.has(edge));
+    } else if (additive) {
+      const merged = new Map(this.selectedUvEdges.map((edge) => [edge.key, edge]));
+      for (const edge of edges) merged.set(edge.key, edge);
+      this.selectedUvEdges = [...merged.values()];
+    } else {
+      this.selectedUvEdges = [...edges];
+    }
+    const triangles = new Set<UvTriangle>();
+    for (const edge of this.selectedUvEdges) {
+      for (const triangle of edge.triangles) triangles.add(triangle);
+    }
+    this.selectedUvTriangles = [...triangles];
+    this.selectedUv = this.selectedUvTriangles[this.selectedUvTriangles.length - 1] ?? null;
+    this.rebuildSelectionVisuals();
+    this.updateUvHud();
+  }
+
   private rebuildSelectionVisuals(): void {
     this.clearSelectionVisuals();
-    if (!this.selectedUvTriangles.length) return;
+    if (!this.selectedUvTriangles.length && !this.selectedUvEdges.length) return;
+    if (this.uvSelectMode === 'edge' && this.selectedUvEdges.length) {
+      const edgePositions: number[] = [];
+      const facePositions: number[] = [];
+      for (const edge of this.selectedUvEdges) {
+        for (const [offsetU, offsetV] of this.uvTileOffsets()) {
+          edgePositions.push(
+            (edge.ua + offsetU) * 2 - 1, (edge.va + offsetV) * 2 - 1, 0.04,
+            (edge.ub + offsetU) * 2 - 1, (edge.vb + offsetV) * 2 - 1, 0.04
+          );
+        }
+      }
+      for (const triangle of this.selectedUvTriangles) {
+        for (const [offsetU, offsetV] of this.uvTileOffsets()) {
+          facePositions.push(
+            (triangle.u0 + offsetU) * 2 - 1, (triangle.v0 + offsetV) * 2 - 1, 0.02,
+            (triangle.u1 + offsetU) * 2 - 1, (triangle.v1 + offsetV) * 2 - 1, 0.02,
+            (triangle.u2 + offsetU) * 2 - 1, (triangle.v2 + offsetV) * 2 - 1, 0.02
+          );
+        }
+      }
+      if (facePositions.length) {
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(facePositions, 3));
+        const fill = new THREE.Mesh(
+          geometry,
+          new THREE.MeshBasicMaterial({
+            color: 0x38bdf8,
+            transparent: true,
+            opacity: 0.2,
+            side: THREE.DoubleSide,
+            depthTest: false,
+            toneMapped: false
+          })
+        );
+        fill.renderOrder = 3;
+        this.uvSelectionGroup.add(fill);
+      }
+      if (edgePositions.length) {
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(edgePositions, 3));
+        const lines = new THREE.LineSegments(
+          geometry,
+          new THREE.LineBasicMaterial({ color: 0x4aa9ff, depthTest: false, toneMapped: false })
+        );
+        lines.renderOrder = 4;
+        this.uvSelectionGroup.add(lines);
+      }
+      return;
+    }
     const uvOffsets: Array<[number, number]> = this.uvTiles
       ? [[0, 0], [2, 0], [0, 2], [2, 2]]
       : [[0, 0]];
@@ -4604,6 +5453,7 @@ export class ModelView {
 
   private clearSelection(): void {
     this.selectedUvTriangles = [];
+    this.selectedUvEdges = [];
     this.clearSelectionVisuals();
     this.selectedUv = null;
     this.updateUvHud();
