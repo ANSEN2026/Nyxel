@@ -21,67 +21,81 @@ import { basename, isImageFile, isModelFile } from './utils';
 const appRoot = document.querySelector('#app') as HTMLElement;
 appRoot.innerHTML = `
   <div class="shell">
-    <aside class="sidebar">
-      <button class="logo-button" id="btn-account" type="button" title="登录 / 注册" aria-label="登录或注册账号">
-        <img class="logo" src="${logoUrl}" alt="Texture map" draggable="false" />
-        <span class="logo-status" id="logo-status" aria-hidden="true"></span>
-        <span class="logo-tooltip" id="logo-tooltip">登录 / 注册</span>
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-head">
+        <button class="logo-button" id="btn-account" type="button" title="登录 / 注册" aria-label="登录或注册账号">
+          <img class="logo" src="${logoUrl}" alt="Texture map" draggable="false" />
+          <span class="logo-status" id="logo-status" aria-hidden="true"></span>
+          <span class="logo-tooltip" id="logo-tooltip">登录 / 注册</span>
+        </button>
+        <div class="sidebar-brand">
+          <span class="sidebar-brand-name">Texture map</span>
+          <span class="sidebar-brand-sub">材质与 3D 工作台</span>
+        </div>
+      </div>
+      <button class="sidebar-toggle" id="btn-sidebar-toggle" type="button" title="收起侧栏" aria-label="收起侧栏" aria-expanded="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6.5-5.5 5.5 5.5 5.5"/></svg>
       </button>
       <nav class="nav">
         <button class="nav-button active" data-view="home" type="button">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.8 12 4l8 6.8"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5.5h4V20"/></svg>
+          <span class="nav-label">首页</span>
           <span class="nav-tooltip">首页 Ctrl+0</span>
         </button>
-        <button class="nav-button" data-view="texture" type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="2.2"/><circle cx="8.3" cy="8.8" r="1.4"/><path d="m4.5 16.8 4.6-4.3 3.2 2.8 3-2.7 4.2 4"/></svg>
-          <span class="nav-tooltip">贴图 Ctrl+1</span>
-        </button>
-        <button class="nav-button" data-view="model" type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.2 8.2 4.6v8.4L12 20.8l-8.2-4.6V7.8z"/><path d="m3.8 7.8 8.2 4.6 8.2-4.6M12 12.4v8.4"/></svg>
-          <span class="nav-tooltip">模型 Ctrl+2</span>
-        </button>
-        <button class="nav-button" data-view="color" type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6a8.4 8.4 0 1 0 0 16.8h1.2a1.9 1.9 0 0 0 0-3.8h-1.1a1.7 1.7 0 0 1 0-3.4h2.4a4.3 4.3 0 0 0 0-8.6z"/><circle cx="8.4" cy="9.8" r=".95" fill="currentColor" stroke="none"/><circle cx="10.4" cy="6.8" r=".95" fill="currentColor" stroke="none"/><circle cx="14.1" cy="7.5" r=".95" fill="currentColor" stroke="none"/></svg>
-          <span class="nav-tooltip">配色 Ctrl+3</span>
-        </button>
-        <div class="nav-divider"></div>
-        <div class="nav-section-title">文件</div>
-        <button class="nav-button" data-view="gallery" type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.4"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.4"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.4"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.4"/></svg>
-          <span class="nav-tooltip">图库 Ctrl+4</span>
-        </button>
-        <button class="nav-button" data-view="textures" type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="12" height="12" rx="2"/><path d="M16.5 4H6a2 2 0 0 0-2 2v10.5"/><circle cx="11" cy="10.8" r="1.1"/><path d="m8.3 16.7 2.9-2.9 2.2 2 2-2 2.4 2.7"/></svg>
-          <span class="nav-tooltip">贴图资源 Ctrl+5</span>
-        </button>
-        <button class="nav-button" data-view="models" type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg>
-          <span class="nav-tooltip">模型记录 Ctrl+Shift+M</span>
-        </button>
-        <button class="nav-button" data-view="notes" type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.2 3.8h8.2l3.8 3.8V20H6.2z"/><path d="M14.4 3.8v3.9h3.8M9 12h6M9 15.5h6"/></svg>
-          <span class="nav-tooltip">备忘录 Ctrl+Shift+N</span>
-        </button>
-        <div class="nav-divider"></div>
-        <div class="nav-section-title">媒体</div>
-        <button class="nav-button" data-view="video" type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.2"/><path d="m9 9 4 2.6-4 2.6z"/><path d="M16.8 9v4.2M15.6 12l1.2 1.2 1.2-1.2"/></svg>
-          <span class="nav-tooltip">视频压缩 Ctrl+6</span>
-        </button>
-        <button class="nav-button" data-view="videos" type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M3.5 9h17M7 5v4M17 5v4"/><path d="m10 12.2 4.2 2.4-4.2 2.4z"/></svg>
-          <span class="nav-tooltip">视频作品 Ctrl+7</span>
-        </button>
-        <div class="nav-divider"></div>
-        <div class="nav-section-title">工具</div>
-        <button class="nav-button" data-view="draw" type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4.2 19.8 4-1 11-11a2.1 2.1 0 0 0-3-3l-11 11z"/><path d="m13.7 6.3 3.9 3.9M4.2 19.8l1-4"/></svg>
-          <span class="nav-tooltip">绘画 Ctrl+8</span>
-        </button>
-        <button class="nav-button" data-view="download" type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v11.8"/><path d="m7.4 10.7 4.6 4.6 4.6-4.6"/><path d="M4.5 20h15"/></svg>
-          <span class="nav-tooltip">下载 Ctrl+9</span>
-        </button>
+        <div class="nav-group">
+          <div class="nav-section-title">创作</div>
+          <button class="nav-button" data-view="texture" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="2.2"/><circle cx="8.3" cy="8.8" r="1.4"/><path d="m4.5 16.8 4.6-4.3 3.2 2.8 3-2.7 4.2 4"/></svg>
+            <span class="nav-label">贴图</span>
+            <span class="nav-tooltip">贴图 Ctrl+1</span>
+          </button>
+          <button class="nav-button" data-view="model" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.2 8.2 4.6v8.4L12 20.8l-8.2-4.6V7.8z"/><path d="m3.8 7.8 8.2 4.6 8.2-4.6M12 12.4v8.4"/></svg>
+            <span class="nav-label">模型</span>
+            <span class="nav-tooltip">模型 Ctrl+2</span>
+          </button>
+          <button class="nav-button" id="nav-resource" data-view="gallery" data-resource-nav type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.4"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.4"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.4"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.4"/></svg>
+            <span class="nav-label">资源库</span>
+            <span class="nav-tooltip">资源库 Ctrl+4</span>
+          </button>
+        </div>
+        <div class="nav-group">
+          <div class="nav-section-title">工具</div>
+          <button class="nav-button" data-view="color" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6a8.4 8.4 0 1 0 0 16.8h1.2a1.9 1.9 0 0 0 0-3.8h-1.1a1.7 1.7 0 0 1 0-3.4h2.4a4.3 4.3 0 0 0 0-8.6z"/><circle cx="8.4" cy="9.8" r=".95" fill="currentColor" stroke="none"/><circle cx="10.4" cy="6.8" r=".95" fill="currentColor" stroke="none"/><circle cx="14.1" cy="7.5" r=".95" fill="currentColor" stroke="none"/></svg>
+            <span class="nav-label">配色</span>
+            <span class="nav-tooltip">配色 Ctrl+3</span>
+          </button>
+          <button class="nav-button" data-view="draw" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4.2 19.8 4-1 11-11a2.1 2.1 0 0 0-3-3l-11 11z"/><path d="m13.7 6.3 3.9 3.9M4.2 19.8l1-4"/></svg>
+            <span class="nav-label">绘画</span>
+            <span class="nav-tooltip">绘画 Ctrl+8</span>
+          </button>
+          <button class="nav-button" data-view="video" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.2"/><path d="m9 9 4 2.6-4 2.6z"/><path d="M16.8 9v4.2M15.6 12l1.2 1.2 1.2-1.2"/></svg>
+            <span class="nav-label">视频压缩</span>
+            <span class="nav-tooltip">视频压缩 Ctrl+6</span>
+          </button>
+          <button class="nav-button" data-view="download" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v11.8"/><path d="m7.4 10.7 4.6 4.6 4.6-4.6"/><path d="M4.5 20h15"/></svg>
+            <span class="nav-label">下载</span>
+            <span class="nav-tooltip">下载 Ctrl+9</span>
+          </button>
+        </div>
+        <div class="nav-group">
+          <div class="nav-section-title">信息</div>
+          <button class="nav-button" data-view="videos" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M3.5 9h17M7 5v4M17 5v4"/><path d="m10 12.2 4.2 2.4-4.2 2.4z"/></svg>
+            <span class="nav-label">视频作品</span>
+            <span class="nav-tooltip">视频作品 Ctrl+7</span>
+          </button>
+          <button class="nav-button" data-view="notes" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.2 3.8h8.2l3.8 3.8V20H6.2z"/><path d="M14.4 3.8v3.9h3.8M9 12h6M9 15.5h6"/></svg>
+            <span class="nav-label">备忘录</span>
+            <span class="nav-tooltip">备忘录 Ctrl+Shift+N</span>
+          </button>
+        </div>
       </nav>
       <div class="sidebar-bottom">
         <button class="about-button" id="btn-about" type="button" title="关于我们" aria-label="关于我们">
@@ -237,9 +251,30 @@ if (sponsorCard) {
   });
 }
 
+type ResourceTab = 'gallery' | 'textures' | 'models';
+
+const RESOURCE_VIEWS = new Set<ViewName>(['gallery', 'textures', 'models']);
+const RESOURCE_TAB_KEY = 'nyxel.resource.tab';
+
+function isResourceView(view: ViewName): view is ResourceTab {
+  return RESOURCE_VIEWS.has(view);
+}
+
+function readResourceTab(): ResourceTab {
+  try {
+    const saved = localStorage.getItem(RESOURCE_TAB_KEY);
+    if (saved === 'gallery' || saved === 'textures' || saved === 'models') return saved;
+  } catch {
+    // ignore storage failures
+  }
+  return 'gallery';
+}
+
 let settings: Settings;
 let appInfo: AppInfo;
 let currentView: ViewName = 'home';
+let resourceTab: ResourceTab = readResourceTab();
+let resourceShell: HTMLElement | null = null;
 let homeView: HomeView;
 let textureView: TextureView;
 let modelView: ModelView;
@@ -412,6 +447,16 @@ function showView(view: ViewName): void {
   if (currentView === 'notes') notesView.deactivate();
 
   currentView = view;
+  if (isResourceView(view)) {
+    resourceTab = view;
+    try {
+      localStorage.setItem(RESOURCE_TAB_KEY, view);
+    } catch {
+      // ignore storage failures
+    }
+  }
+  const showingResource = isResourceView(view);
+  resourceShell?.classList.toggle('hidden', !showingResource);
   homeView.element.classList.toggle('hidden', view !== 'home');
   textureView.element.classList.toggle('hidden', view !== 'texture');
   modelView.element.classList.toggle('hidden', view !== 'model');
@@ -426,7 +471,16 @@ function showView(view: ViewName): void {
   notesView.element.classList.toggle('hidden', view !== 'notes');
 
   document.querySelectorAll('.nav-button').forEach((button) => {
-    button.classList.toggle('active', (button as HTMLElement).dataset.view === view);
+    const element = button as HTMLElement;
+    const active = element.hasAttribute('data-resource-nav')
+      ? showingResource
+      : element.dataset.view === view;
+    element.classList.toggle('active', active);
+  });
+  resourceShell?.querySelectorAll<HTMLButtonElement>('[data-resource-tab]').forEach((button) => {
+    const active = button.dataset.resourceTab === view;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-selected', String(active));
   });
 
   const viewLabels: Record<ViewName, string> = {
@@ -434,9 +488,9 @@ function showView(view: ViewName): void {
     texture: '贴图',
     model: '模型',
     color: '配色',
-    gallery: '图库',
-    textures: '贴图资源',
-    models: '模型记录',
+    gallery: '资源库 · 图库',
+    textures: '资源库 · 贴图',
+    models: '资源库 · 模型',
     video: '视频压缩',
     videos: '视频作品',
     draw: '绘画',
@@ -456,13 +510,13 @@ function showView(view: ViewName): void {
     updateTitle('配色');
   } else if (view === 'gallery') {
     void galleryView.activate();
-    updateTitle('图库');
+    updateTitle('资源库', '图库');
   } else if (view === 'textures') {
     void texturesView.activate();
-    updateTitle('贴图资源');
+    updateTitle('资源库', '贴图资源');
   } else if (view === 'models') {
     void modelsView.activate();
-    updateTitle('模型记录');
+    updateTitle('资源库', '模型记录');
   } else if (view === 'video') {
     void videoView.activate();
     updateTitle('视频压缩');
@@ -498,6 +552,37 @@ async function captureScreenshot(): Promise<void> {
   } else {
     toast(`截图失败：${result.error ?? '未知错误'}`, 'error');
   }
+}
+
+const SIDEBAR_COLLAPSED_KEY = 'nyxel.sidebar.collapsed';
+
+function bindSidebar(): void {
+  const sidebar = document.querySelector('#sidebar') as HTMLElement | null;
+  const toggle = document.querySelector('#btn-sidebar-toggle') as HTMLButtonElement | null;
+  if (!sidebar || !toggle) return;
+
+  const apply = (collapsed: boolean, persist: boolean): void => {
+    sidebar.classList.toggle('collapsed', collapsed);
+    toggle.title = collapsed ? '展开侧栏' : '收起侧栏';
+    toggle.setAttribute('aria-label', collapsed ? '展开侧栏' : '收起侧栏');
+    toggle.setAttribute('aria-expanded', String(!collapsed));
+    if (persist) {
+      try {
+        localStorage.setItem(SIDEBAR_COLLAPSED_KEY, collapsed ? '1' : '0');
+      } catch {
+        // ignore storage failures
+      }
+    }
+  };
+
+  let collapsed = false;
+  try {
+    collapsed = localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1';
+  } catch {
+    // ignore storage failures
+  }
+  apply(collapsed, false);
+  toggle.addEventListener('click', () => apply(!sidebar.classList.contains('collapsed'), true));
 }
 
 function bindWindowControls(): void {
@@ -596,7 +681,12 @@ function bindDrop(): void {
 function bindNav(): void {
   document.querySelectorAll('.nav-button').forEach((button) => {
     button.addEventListener('click', () => {
-      showView(((button as HTMLElement).dataset.view as ViewName) ?? 'home');
+      const element = button as HTMLElement;
+      if (element.hasAttribute('data-resource-nav')) {
+        showView(resourceTab);
+        return;
+      }
+      showView((element.dataset.view as ViewName) ?? 'home');
     });
   });
 }
@@ -631,14 +721,30 @@ async function bootstrap(): Promise<void> {
   aboutView = new AboutView(toast);
   accountView = new AccountView(toast, applyAccountIndicator);
 
+  resourceShell = document.createElement('section');
+  resourceShell.className = 'view resource-view hidden';
+  resourceShell.innerHTML = `
+    <div class="resource-tabbar" role="tablist" aria-label="资源库">
+      <button type="button" role="tab" data-resource-tab="gallery" title="图库 Ctrl+4">图库</button>
+      <button type="button" role="tab" data-resource-tab="textures" title="贴图资源 Ctrl+5">贴图资源</button>
+      <button type="button" role="tab" data-resource-tab="models" title="模型记录 Ctrl+Shift+M">模型记录</button>
+    </div>
+    <div class="resource-pages"></div>
+  `;
+  const resourcePages = resourceShell.querySelector('.resource-pages') as HTMLElement;
+  resourcePages.append(galleryView.element, texturesView.element, modelsView.element);
+  resourceShell.querySelectorAll<HTMLButtonElement>('[data-resource-tab]').forEach((button) => {
+    button.addEventListener('click', () => {
+      showView((button.dataset.resourceTab as ResourceTab) ?? 'gallery');
+    });
+  });
+
   workspace.append(
     homeView.element,
     textureView.element,
     modelView.element,
     colorView.element,
-    galleryView.element,
-    texturesView.element,
-    modelsView.element,
+    resourceShell,
     videoView.element,
     videosView.element,
     drawView.element,
@@ -658,6 +764,7 @@ async function bootstrap(): Promise<void> {
   notesView.element.classList.add('hidden');
   document.body.append(settingsView.element, aboutView.element, accountView.element);
 
+  bindSidebar();
   bindWindowControls();
   bindKeyboard();
   bindDrop();
