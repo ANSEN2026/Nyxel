@@ -3769,13 +3769,17 @@ label {
 
 .model-scene-panel-head {
   flex: none;
+  min-height: 58px;
   display: flex;
   align-items: center;
+  gap: 8px;
   padding: 11px 12px;
   border-bottom: 1px solid var(--border);
 }
 
 .model-panel-title {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -3866,6 +3870,7 @@ label {
 
 .material-panel-head {
   flex: none;
+  min-height: 58px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -3893,9 +3898,11 @@ label {
   text-transform: uppercase;
 }
 
+.model-scene-panel-head button,
 .material-panel-head button {
-  padding: 4px 8px;
-  border-radius: 3px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 4px;
   font-size: 10px;
 }
 

@@ -473,7 +473,7 @@ export class ModelView {
         <aside class="model-scene-panel" data-3d-only>
           <div class="model-scene-panel-head">
             <div class="model-panel-title">
-              <strong>模型</strong>
+              <strong>场景</strong>
               <span>SCENE</span>
             </div>
             <button type="button" class="panel-wall-button" data-panel-wall="model" title="贴壁">贴壁</button>
@@ -580,8 +580,8 @@ export class ModelView {
         <aside class="material-panel">
           <div class="material-panel-head">
             <div class="material-panel-title">
-              <strong>材质预设</strong>
-              <span>Material Preview</span>
+              <strong>材质</strong>
+              <span>MATERIAL</span>
             </div>
             <button type="button" class="panel-wall-button" data-panel-wall="material" title="贴壁">贴壁</button>
             <button type="button" data-material-reset title="重置材质">重置</button>
