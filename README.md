@@ -1,6 +1,6 @@
-# Texture map v1.1.2 正式版
+# Texture map v1.3.0 正式版
 
-贴图、FBX 模型、配色分析、视频与绘画桌面应用。v1.1 在 1.0 正式版基础上加入压黑边、模块实时预览、回到未调参数、QQ 风格截图和 AI 法线图，并移除未使用的骨骼模块缩小安装包；v1.1.1 修复透明处理默认目标，未载入附件时直接作用于当前图；v1.1.2 把下载和更新入口统一改为 Texture map 网盘下载页；内部数据目录和 GitHub 仓库仍保留 Nyxel 名称以兼容旧版本。
+贴图、FBX 模型、配色分析、视频与绘画桌面应用。v1.3 重新整理左侧导航、资源库和模型工具条，默认主题改为冰川白，深色主题改为黑色流金；v1.1 在 1.0 正式版基础上加入压黑边、模块实时预览、回到未调参数、QQ 风格截图和 AI 法线图，并移除未使用的骨骼模块缩小安装包；v1.1.2 把下载和更新入口统一改为 Texture map 网盘下载页；内部数据目录和 GitHub 仓库仍保留 Nyxel 名称以兼容旧版本。
 
 - B站：https://space.bilibili.com/354642845?spm_id_from=333.1007.0.0
 - 爱发电：https://ifdian.net/a/nyxelstudio
@@ -127,8 +127,8 @@ npm run dist    # 生成 NSIS 安装包
 
 ## 打包产物
 
-- `release/Texture map Setup 1.1.2.exe`（NSIS，未签名）
-- `release/Texture-map-Setup-1.1.2.exe`（网盘上传和 `latest.yml` 使用的文件名）
+- `release/Texture map Setup 1.3.0.exe`（NSIS，未签名）
+- `release/Texture-map-Setup-1.3.0.exe`（网盘上传和 `latest.yml` 使用的文件名）
 - `release/win-unpacked/Texture map.exe`（免安装目录）
 - 网盘下载：https://pan.quark.cn/s/97c974aad2b7?pwd=FrTU（提取码 FrTU）
 - 安装时选择的目录若最后一级不是 `Texture map`，安装器会自动创建 `Texture map` 子文件夹
