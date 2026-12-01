@@ -319,8 +319,13 @@ export class SettingsView {
           return;
         }
         window.open(url, '_blank');
-        if (status) status.textContent = '已打开 Texture map 网盘下载页，提取码 FrTU。';
-        this.toast('已打开网盘下载页', 'success');
+        if (result.ok && result.hasUpdate && result.latestVersion) {
+          if (status) status.textContent = `发现新版本 v${result.latestVersion}，已打开网盘下载页，提取码 FrTU。`;
+          this.toast(`发现新版本 v${result.latestVersion}，已打开网盘下载页`, 'success');
+        } else {
+          if (status) status.textContent = '已打开 Texture map 网盘下载页，提取码 FrTU。';
+          this.toast('已打开网盘下载页', 'success');
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         if (status) status.textContent = `打开失败：${message}`;

@@ -2403,6 +2403,22 @@ async function importLibraryVideos(): Promise<{ ok: boolean; imported?: number; 
 // share instead of GitHub Releases. The share includes the extraction code.
 const DOWNLOAD_URL = 'https://pan.quark.cn/s/97c974aad2b7?pwd=FrTU';
 
+// A small source-controlled manifest tells installed builds whether a newer
+// release exists. The actual installer is always distributed through Quark.
+const VERSION_MANIFEST_URLS = process.env.NYXEL_UPDATE_MANIFEST_URL
+  ? [process.env.NYXEL_UPDATE_MANIFEST_URL]
+  : [
+      'https://raw.githubusercontent.com/ANSEN2026/Nyxel/main/version.json',
+      'https://cdn.jsdelivr.net/gh/ANSEN2026/Nyxel@main/version.json'
+    ];
+
+interface VersionManifest {
+  version?: string;
+  downloadUrl?: string;
+  publishedAt?: string;
+  notes?: string;
+}
+
 interface UpdateCheckResult {
   ok: boolean;
   currentVersion: string;
@@ -2417,6 +2433,46 @@ interface UpdateCheckResult {
   error?: string;
 }
 
+function versionParts(value: string): number[] {
+  return value.replace(/^v/i, '').split(/[.+-]/).map((part) => Number.parseInt(part, 10) || 0);
+}
+
+function isNewerVersion(latest: string, current: string): boolean {
+  const a = versionParts(latest);
+  const b = versionParts(current);
+  const length = Math.max(a.length, b.length);
+  for (let index = 0; index < length; index += 1) {
+    const left = a[index] ?? 0;
+    const right = b[index] ?? 0;
+    if (left > right) return true;
+    if (left < right) return false;
+  }
+  return false;
+}
+
+async function fetchVersionManifest(): Promise<VersionManifest | null> {
+  for (const url of VERSION_MANIFEST_URLS) {
+    try {
+      const response = await httpFetch(url, {
+        dispatcher: downloadDispatcher,
+        headers: {
+          Accept: 'application/json',
+          'Cache-Control': 'no-cache',
+          'User-Agent': 'Texture-map-UpdateCheck/1.0'
+        },
+        signal: AbortSignal.timeout(6000)
+      });
+      if (!response.ok) continue;
+      const manifest = await response.json() as VersionManifest;
+      if (typeof manifest.version !== 'string' || !/^\d+\.\d+\.\d+/.test(manifest.version)) continue;
+      return manifest;
+    } catch {
+      // try the next mirror
+    }
+  }
+  return null;
+}
+
 async function checkForUpdates(): Promise<UpdateCheckResult> {
   const currentVersion = app.getVersion();
   if (process.windowsStore) {
@@ -2426,16 +2482,36 @@ async function checkForUpdates(): Promise<UpdateCheckResult> {
       error: 'Microsoft Store 版本由商店自动更新'
     };
   }
+  const manifest = await fetchVersionManifest();
+  if (!manifest?.version) {
+    return {
+      ok: false,
+      currentVersion,
+      releaseUrl: DOWNLOAD_URL,
+      downloadUrl: DOWNLOAD_URL,
+      channel: 'stable',
+      message: '请前往 Texture map 网盘下载页获取最新版本（提取码 FrTU）',
+      error: '版本信息暂时不可用'
+    };
+  }
+  const latestVersion = manifest.version;
+  const hasUpdate = isNewerVersion(latestVersion, currentVersion);
+  const downloadUrl = typeof manifest.downloadUrl === 'string' && /^https?:\/\//i.test(manifest.downloadUrl)
+    ? manifest.downloadUrl
+    : DOWNLOAD_URL;
   return {
     ok: true,
     currentVersion,
-    latestVersion: currentVersion,
-    latestTag: `v${currentVersion}`,
-    hasUpdate: false,
-    releaseUrl: DOWNLOAD_URL,
-    downloadUrl: DOWNLOAD_URL,
+    latestVersion,
+    latestTag: `v${latestVersion}`,
+    hasUpdate,
+    releaseUrl: downloadUrl,
+    downloadUrl,
+    publishedAt: manifest.publishedAt,
     channel: 'stable',
-    message: '请前往 Texture map 网盘下载页获取最新版本（提取码 FrTU）'
+    message: hasUpdate
+      ? `发现新版本 v${latestVersion}，请前往网盘下载`
+      : `已是最新版本（v${currentVersion}）`
   };
 }
 

@@ -669,6 +669,19 @@ label {
   animation: update-breathe 0.9s ease-in-out infinite;
 }
 
+.titlebar-actions .update-button.has-update::after {
+  content: '';
+  position: absolute;
+  top: 12px;
+  right: 13px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+  pointer-events: none;
+}
+
 @keyframes update-breathe {
   50% {
     opacity: 0.38;

@@ -160,19 +160,45 @@ if (titleWaveCanvas) startTitleWave(titleWaveCanvas);
 
 let updateCheckInFlight = false;
 
+function applyUpdateResult(result: { ok: boolean; hasUpdate?: boolean; latestVersion?: string }): void {
+  if (!updateButton) return;
+  if (result.ok && result.hasUpdate && result.latestVersion) {
+    updateButton.classList.add('has-update');
+    updateButton.title = `发现新版本 v${result.latestVersion}，点击前往网盘下载`;
+    updateButton.setAttribute('aria-label', `发现新版本 v${result.latestVersion}，前往网盘下载`);
+  } else {
+    updateButton.classList.remove('has-update');
+    updateButton.title = '下载最新版本';
+    updateButton.setAttribute('aria-label', '下载最新版本');
+  }
+}
+
+async function refreshUpdateIndicator(): Promise<void> {
+  try {
+    applyUpdateResult(await window.nyxel.update.check());
+  } catch {
+    // The download page can still be opened when the manifest is unavailable.
+  }
+}
+
 async function openDownloadPage(): Promise<void> {
   if (!updateButton || updateCheckInFlight) return;
   updateCheckInFlight = true;
   updateButton.classList.add('checking');
   try {
     const result = await window.nyxel.update.check();
+    applyUpdateResult(result);
     const url = result.downloadUrl || result.releaseUrl;
     if (!url) {
       toast('下载地址不可用', 'error');
       return;
     }
     window.open(url, '_blank');
-    toast('已打开 Texture map 网盘下载页', 'success');
+    if (result.ok && result.hasUpdate && result.latestVersion) {
+      toast(`发现新版本 v${result.latestVersion}，已打开网盘下载页`, 'success');
+    } else {
+      toast('已打开 Texture map 网盘下载页', 'success');
+    }
   } catch {
     toast('无法打开下载页，请稍后重试', 'error');
   } finally {
@@ -789,6 +815,7 @@ async function bootstrap(): Promise<void> {
 
   showView('home');
   status.set('就绪', '', '');
+  void refreshUpdateIndicator();
   window.setTimeout(() => showSponsorCard(), 1000);
   void window.nyxel.account.status()
     .then((state) => applyAccountIndicator(state.user))

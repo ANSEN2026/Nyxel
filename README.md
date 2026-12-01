@@ -1,4 +1,4 @@
-# Texture map v1.3.0 正式版
+# Texture map v1.3.1 正式版
 
 贴图、FBX 模型、配色分析、视频与绘画桌面应用。v1.3 重新整理左侧导航、资源库和模型工具条，默认主题改为冰川白，深色主题改为黑色流金；v1.1 在 1.0 正式版基础上加入压黑边、模块实时预览、回到未调参数、QQ 风格截图和 AI 法线图，并移除未使用的骨骼模块缩小安装包；v1.1.2 把下载和更新入口统一改为 Texture map 网盘下载页；内部数据目录和 GitHub 仓库仍保留 Nyxel 名称以兼容旧版本。
 
@@ -127,8 +127,8 @@ npm run dist    # 生成 NSIS 安装包
 
 ## 打包产物
 
-- `release/Texture map Setup 1.3.0.exe`（NSIS，未签名）
-- `release/Texture-map-Setup-1.3.0.exe`（网盘上传和 `latest.yml` 使用的文件名）
+- `release/Texture map Setup 1.3.1.exe`（NSIS，未签名）
+- `release/Texture-map-Setup-1.3.1.exe`（网盘上传和 `latest.yml` 使用的文件名）
 - `release/win-unpacked/Texture map.exe`（免安装目录）
 - 网盘下载：https://pan.quark.cn/s/97c974aad2b7?pwd=FrTU（提取码 FrTU）
 - 安装时选择的目录若最后一级不是 `Texture map`，安装器会自动创建 `Texture map` 子文件夹
@@ -148,7 +148,8 @@ npm run dist    # 生成 NSIS 安装包
 - EXR / HDR 贴图预览未接；TGA 已支持
 - 语言切换只保存配置，尚未接入完整 i18n
 - 硬件加速设置只保存，未在启动前实际应用
-- 更新目前是「打开网盘下载页」，自动下载安装和 `latest.yml` 热更新尚未接入
+- 更新检测读取源码根目录的 `version.json`（GitHub raw / jsDelivr 镜像），发现新版本时标题栏更新按钮显示提示点，点击跳转网盘下载页；自动下载安装和 `latest.yml` 热更新尚未接入
+- 1.0 / 1.1.0 以及 1.1.2–1.3.0 的旧版本没有这套 `version.json` 检测逻辑，需要手动更新一次到 1.3.1 或更高版本
 - 视频压缩首次使用需下载约 200 MB 的 ffmpeg 运行时（BtbN GPL 构建）；当前提供单文件压缩，批量队列和硬件编码预设尚未接入
 - 视频作品使用 Chromium 内置解码器播放，MP4（H.264）/ WebM 最稳定；部分 MKV、AVI 或 HEVC 编码可能无法直接播放
 - 使用 ffmpeg 时请遵循对应上游项目的 GPL 许可；正式公开分发前建议复核许可与再分发方式
