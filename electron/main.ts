@@ -13,7 +13,8 @@ import {
   protocol,
   screen,
   session,
-  shell
+  shell,
+  Tray
 } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -59,6 +60,7 @@ interface Settings {
   cacheDir: string;
   ffmpegPath: string;
   screenshotHotkey: string;
+  closeBehavior: 'ask' | 'tray' | 'quit';
   undoHistoryLimit: number;
   updateChannel: UpdateChannel;
   colorCount: number;
@@ -171,6 +173,7 @@ function defaultSettings(): Settings {
     cacheDir: path.join(process.env.LOCALAPPDATA || app.getPath('userData'), 'Nyxel', 'cache'),
     ffmpegPath: '',
     screenshotHotkey: 'Ctrl+Alt+A',
+    closeBehavior: 'ask',
     undoHistoryLimit: 10,
     updateChannel: 'stable',
     colorCount: 6,
@@ -212,6 +215,7 @@ function loadSettings(): Settings {
       // The glacier-white redesign is a one-time appearance migration. Keep
       // later user choices intact, but move existing profiles to light once.
       theme: previousSchema < 3 ? 'light' : parsed.theme ?? defaults.theme,
+      closeBehavior: parsed.closeBehavior === 'tray' || parsed.closeBehavior === 'quit' ? parsed.closeBehavior : 'ask',
       undoHistoryLimit: Math.max(1, Math.min(100, Math.round(Number(parsed.undoHistoryLimit) || defaults.undoHistoryLimit))),
       recentProjects: Array.isArray(parsed.recentProjects)
         ? parsed.recentProjects.filter((item): item is RecentProject => Boolean(item && item.type && item.path && item.name)).slice(0, 8)
@@ -419,6 +423,54 @@ async function resetLocalAccount(): Promise<AccountActionResult> {
   }
 }
 
+let tray: Tray | null = null;
+let isQuitting = false;
+let closePromptOpen = false;
+let trayHintShown = false;
+
+function showMainWindow(): void {
+  if (!mainWindow) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function ensureTray(): Tray {
+  if (tray) return tray;
+  const icon = nativeImage.createFromPath(path.join(__dirname, '..', 'resources', 'icon.png')).resize({ width: 16, height: 16 });
+  tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon);
+  tray.setToolTip('Texture map');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: '显示主窗口', click: () => showMainWindow() },
+    { type: 'separator' },
+    {
+      label: '退出 Texture map',
+      click: () => {
+        isQuitting = true;
+        tray?.destroy();
+        tray = null;
+        app.quit();
+      }
+    }
+  ]));
+  tray.on('click', () => showMainWindow());
+  tray.on('double-click', () => showMainWindow());
+  return tray;
+}
+
+function hideToTray(): void {
+  if (!mainWindow) return;
+  mainWindow.hide();
+  const activeTray = ensureTray();
+  if (!trayHintShown && process.platform === 'win32') {
+    trayHintShown = true;
+    activeTray.displayBalloon({
+      title: 'Texture map',
+      content: '已最小化到右下角通知区域，双击图标可以恢复。'
+    });
+  }
+}
+
 function createWindow(): void {
   mainWindow = new BrowserWindow({
     width: 1320,
@@ -442,6 +494,25 @@ function createWindow(): void {
   Menu.setApplicationMenu(null);
 
   mainWindow.once('ready-to-show', () => mainWindow?.show());
+  mainWindow.on('close', (event) => {
+    if (isQuitting) return;
+    const behavior = loadSettings().closeBehavior;
+    if (behavior === 'tray') {
+      event.preventDefault();
+      hideToTray();
+      return;
+    }
+    if (behavior === 'quit') {
+      event.preventDefault();
+      isQuitting = true;
+      app.quit();
+      return;
+    }
+    event.preventDefault();
+    if (closePromptOpen) return;
+    closePromptOpen = true;
+    mainWindow?.webContents.send('window:closePrompt');
+  });
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
@@ -4654,6 +4725,22 @@ function registerIpc(): void {
   });
   ipcMain.handle('window:isMaximized', () => mainWindow?.isMaximized() ?? false);
   ipcMain.handle('window:close', () => mainWindow?.close());
+  ipcMain.handle('window:closeChoice', (_event, choice: 'tray' | 'quit' | 'cancel', remember: boolean) => {
+    closePromptOpen = false;
+    if (choice === 'cancel') return;
+    if (remember) {
+      const settings = loadSettings();
+      saveSettings({ ...settings, closeBehavior: choice === 'tray' ? 'tray' : 'quit' });
+    }
+    if (choice === 'tray') {
+      hideToTray();
+      return;
+    }
+    isQuitting = true;
+    tray?.destroy();
+    tray = null;
+    app.quit();
+  });
 
   ipcMain.handle('dialog:openImage', async () => {
     if (!mainWindow) return null;
@@ -5296,6 +5383,12 @@ if (!gotLock) {
 
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();
+  });
+
+  app.on('before-quit', () => {
+    isQuitting = true;
+    tray?.destroy();
+    tray = null;
   });
 
   app.on('will-quit', () => {

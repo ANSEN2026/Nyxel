@@ -14,7 +14,14 @@ contextBridge.exposeInMainWorld('nyxel', {
     minimize: () => ipcRenderer.invoke('window:minimize'),
     toggleMaximize: () => ipcRenderer.invoke('window:toggleMaximize'),
     isMaximized: () => ipcRenderer.invoke('window:isMaximized'),
-    close: () => ipcRenderer.invoke('window:close')
+    close: () => ipcRenderer.invoke('window:close'),
+    closeChoice: (choice: 'tray' | 'quit' | 'cancel', remember: boolean) =>
+      ipcRenderer.invoke('window:closeChoice', choice, remember),
+    onClosePrompt: (callback: () => void) => {
+      const listener = (): void => callback();
+      ipcRenderer.on('window:closePrompt', listener);
+      return () => ipcRenderer.removeListener('window:closePrompt', listener);
+    }
   },
   dialog: {
     openImage: () => ipcRenderer.invoke('dialog:openImage'),

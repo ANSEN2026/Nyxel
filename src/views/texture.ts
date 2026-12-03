@@ -9,6 +9,7 @@ interface TransformState {
   rotation: number;
   flipH: boolean;
   flipV: boolean;
+  scale: number;
 }
 
 interface PenPoint {
@@ -72,6 +73,7 @@ interface TextureUndoSnapshot {
   rotation: number;
   flipH: boolean;
   flipV: boolean;
+  scale: number;
 }
 
 const UPSCAYL_MODEL_LABELS: Record<string, string> = {
@@ -196,6 +198,7 @@ export class TextureView {
   private rotation = 0;
   private flipH = false;
   private flipV = false;
+  private transformScale = 1;
   private zoom = 1;
   private panX = 0;
   private panY = 0;
@@ -271,6 +274,10 @@ export class TextureView {
   private composeToleranceValue: HTMLElement;
   private composeFeather: HTMLInputElement;
   private composeFeatherValue: HTMLElement;
+  private transformAngleInput: HTMLInputElement;
+  private transformAngleValue: HTMLElement;
+  private transformScaleInput: HTMLInputElement;
+  private transformScaleValue: HTMLElement;
   private composeGroupDrag: { group: HTMLElement; pointerId: number; grip: HTMLElement } | null = null;
   private composeChannel: HTMLSelectElement;
   private composeInvert: HTMLInputElement;
@@ -1137,6 +1144,24 @@ export class TextureView {
                     <button data-bg="checker" class="active">棋盘</button>
                   </div>
                 </div>
+                <div class="compose-view-row compose-transform-row">
+                  <span class="compose-view-label">旋转</span>
+                  <input id="transform-angle" type="range" min="-180" max="180" step="1" value="0">
+                  <span id="transform-angle-value" class="compose-value">0°</span>
+                  <button type="button" data-transform-rotate="-90">-90°</button>
+                  <button type="button" data-transform-rotate="90">+90°</button>
+                </div>
+                <div class="compose-view-row compose-transform-row">
+                  <span class="compose-view-label">缩放</span>
+                  <input id="transform-scale" type="range" min="10" max="400" step="1" value="100">
+                  <span id="transform-scale-value" class="compose-value">100%</span>
+                  <button type="button" data-transform-scale-reset>原始</button>
+                </div>
+                <div class="compose-view-row">
+                  <button type="button" data-transform-reset>重置变换</button>
+                  <button type="button" data-transform-apply>应用变换到图片</button>
+                  <span class="compose-view-hint">先预览，应用后写入图片；空白保留透明，导出会包含已应用的变换</span>
+                </div>
               </div>
             </section>
 
@@ -1487,6 +1512,10 @@ export class TextureView {
     this.composeToleranceValue = this.element.querySelector('#compose-tolerance-value') as HTMLElement;
     this.composeFeather = this.element.querySelector('#compose-feather') as HTMLInputElement;
     this.composeFeatherValue = this.element.querySelector('#compose-feather-value') as HTMLElement;
+    this.transformAngleInput = this.element.querySelector('#transform-angle') as HTMLInputElement;
+    this.transformAngleValue = this.element.querySelector('#transform-angle-value') as HTMLElement;
+    this.transformScaleInput = this.element.querySelector('#transform-scale') as HTMLInputElement;
+    this.transformScaleValue = this.element.querySelector('#transform-scale-value') as HTMLElement;
     this.composeChannel = this.element.querySelector('#compose-channel') as HTMLSelectElement;
     this.composeInvert = this.element.querySelector('#compose-invert') as HTMLInputElement;
     this.composePickButton = this.element.querySelector('[data-compose-pick]') as HTMLButtonElement;
@@ -2249,6 +2278,28 @@ export class TextureView {
       });
     });
 
+    this.transformAngleInput.addEventListener('input', () => {
+      this.rotation = this.normalizeAngle(Number(this.transformAngleInput.value) || 0);
+      this.applyTransform();
+      this.updateTransformInputs();
+    });
+    this.transformAngleInput.addEventListener('change', () => this.fit());
+    this.transformScaleInput.addEventListener('input', () => {
+      this.transformScale = THREE.MathUtils.clamp((Number(this.transformScaleInput.value) || 100) / 100, 0.1, 4);
+      this.applyTransform();
+      this.updateTransformInputs();
+    });
+    this.element.querySelectorAll<HTMLElement>('[data-transform-rotate]').forEach((button) => {
+      button.addEventListener('click', () => this.rotate(Number(button.dataset.transformRotate) || 0));
+    });
+    this.element.querySelector('[data-transform-scale-reset]')?.addEventListener('click', () => {
+      this.transformScale = 1;
+      this.applyTransform();
+      this.updateTransformInputs();
+    });
+    this.element.querySelector('[data-transform-reset]')?.addEventListener('click', () => this.resetTransform());
+    this.element.querySelector('[data-transform-apply]')?.addEventListener('click', () => this.applyImageTransform());
+
     this.element.querySelectorAll<HTMLElement>('[data-texture-tool]').forEach((button) => {
       button.addEventListener('click', () => {
         const tool = button.dataset.textureTool as TextureTool | undefined;
@@ -2523,6 +2574,7 @@ export class TextureView {
       rotation: this.rotation,
       flipH: this.flipH,
       flipV: this.flipV,
+      scale: this.transformScale,
       history: this.history,
       redoStack: this.redoStack
     };
@@ -2543,10 +2595,12 @@ export class TextureView {
       this.rotation = previous.rotation;
       this.flipH = previous.flipH;
       this.flipV = previous.flipV;
+      this.transformScale = previous.scale;
     } else {
       this.rotation = 0;
       this.flipH = false;
       this.flipV = false;
+      this.transformScale = 1;
     }
     if (options.preserveHistory) {
       this.history = previous.history;
@@ -2611,6 +2665,7 @@ export class TextureView {
     this.openComposePanel();
     this.applyTransform();
     this.fit();
+    this.updateTransformInputs();
     if (options.preservePath) {
       this.syncPenOverlayVisibility();
       this.renderPenOverlay();
@@ -3051,7 +3106,7 @@ export class TextureView {
         group.classList.toggle('collapsed', collapsed);
         toggle.setAttribute('aria-expanded', String(!collapsed));
       };
-      apply(true);
+      apply(key !== 'view');
       toggle.addEventListener('click', () => {
         apply(!group.classList.contains('collapsed'));
       });
@@ -6975,9 +7030,17 @@ export class TextureView {
     if (!this.imageWidth || !this.imageHeight) return;
     const viewAspect = Math.max(0.001, this.canvas.clientWidth / Math.max(1, this.canvas.clientHeight));
     const imageAspect = this.previewAspectOverride ?? this.imageWidth / this.imageHeight;
-    const displayAspect = this.previewAspectOverride != null
-      ? imageAspect
-      : this.rotation % 180 === 0 ? imageAspect : 1 / imageAspect;
+    let displayAspect = imageAspect;
+    if (this.previewAspectOverride == null) {
+      const angle = THREE.MathUtils.degToRad(this.rotation);
+      const cos = Math.abs(Math.cos(angle));
+      const sin = Math.abs(Math.sin(angle));
+      const width = this.imageWidth;
+      const height = this.imageHeight;
+      const boundsWidth = width * cos + height * sin;
+      const boundsHeight = width * sin + height * cos;
+      displayAspect = boundsWidth / Math.max(1, boundsHeight);
+    }
     if (displayAspect >= viewAspect) {
       const halfWidth = displayAspect / 2;
       const halfHeight = halfWidth / viewAspect;
@@ -7033,20 +7096,107 @@ export class TextureView {
       return;
     }
     this.mesh.rotation.z = THREE.MathUtils.degToRad(this.rotation);
-    this.mesh.scale.set(this.flipH ? -1 : 1, this.flipV ? -1 : 1, 1);
+    this.mesh.scale.set(
+      (this.flipH ? -1 : 1) * this.transformScale,
+      (this.flipV ? -1 : 1) * this.transformScale,
+      1
+    );
     this.renderPenOverlay();
   }
 
+  private normalizeAngle(value: number): number {
+    const angle = ((value + 180) % 360 + 360) % 360 - 180;
+    return angle === -180 ? 180 : angle;
+  }
+
+  private updateTransformInputs(): void {
+    const angle = Math.round(this.normalizeAngle(this.rotation));
+    const scale = Math.round(this.transformScale * 100);
+    this.transformAngleInput.value = String(angle);
+    this.transformAngleValue.textContent = `${angle}°`;
+    this.transformScaleInput.value = String(scale);
+    this.transformScaleValue.textContent = `${scale}%`;
+  }
+
+  private resetTransform(): void {
+    this.rotation = 0;
+    this.transformScale = 1;
+    this.flipH = false;
+    this.flipV = false;
+    this.applyTransform();
+    this.fit();
+    this.updateTransformInputs();
+  }
+
+  private applyImageTransform(): void {
+    if (!this.bitmap) {
+      this.callbacks.toast('请先打开一张贴图', 'info');
+      return;
+    }
+    const hasTransform = this.rotation !== 0 || this.transformScale !== 1 || this.flipH || this.flipV;
+    if (!hasTransform) {
+      this.callbacks.toast('当前没有可应用的旋转或缩放', 'info');
+      return;
+    }
+    const angle = THREE.MathUtils.degToRad(this.rotation);
+    const scale = this.transformScale;
+    const sourceWidth = this.imageWidth;
+    const sourceHeight = this.imageHeight;
+    const cos = Math.abs(Math.cos(angle));
+    const sin = Math.abs(Math.sin(angle));
+    const scaledWidth = sourceWidth * scale;
+    const scaledHeight = sourceHeight * scale;
+    const outputWidth = Math.max(1, Math.round(scaledWidth * cos + scaledHeight * sin));
+    const outputHeight = Math.max(1, Math.round(scaledWidth * sin + scaledHeight * cos));
+    if (outputWidth > 8192 || outputHeight > 8192) {
+      this.callbacks.toast('变换后的尺寸超过 8192px，请降低缩放比例或先缩小图片', 'error');
+      return;
+    }
+    const snapshot = this.captureUndoSnapshot(true);
+    const output = document.createElement('canvas');
+    output.width = outputWidth;
+    output.height = outputHeight;
+    const context = output.getContext('2d', { willReadFrequently: true });
+    if (!context) {
+      this.callbacks.toast('无法创建变换画布', 'error');
+      return;
+    }
+    context.translate(outputWidth / 2, outputHeight / 2);
+    context.rotate(angle);
+    context.scale(scale * (this.flipH ? -1 : 1), scale * (this.flipV ? -1 : 1));
+    context.drawImage(this.bitmap as CanvasImageSource, -sourceWidth / 2, -sourceHeight / 2, sourceWidth, sourceHeight);
+    this.restoringUndo = true;
+    try {
+      this.resetTransform();
+    } finally {
+      this.restoringUndo = false;
+    }
+    this.clearAllLivePreviews();
+    this.setImage(output, outputWidth, outputHeight, `${this.currentBaseName()}_transform.png`, '', outputWidth * outputHeight * 4, {
+      preservePath: true,
+      skipNormalDetect: true,
+      undoSnapshot: snapshot
+    });
+    this.callbacks.toast(`已应用变换：${outputWidth} × ${outputHeight}`, 'success');
+  }
+
   private snapshot(): TransformState {
-    return { rotation: this.rotation, flipH: this.flipH, flipV: this.flipV };
+    return {
+      rotation: this.rotation,
+      flipH: this.flipH,
+      flipV: this.flipV,
+      scale: this.transformScale
+    };
   }
 
   private restore(state: TransformState): void {
     this.rotation = state.rotation;
     this.flipH = state.flipH;
     this.flipV = state.flipV;
+    this.transformScale = state.scale;
     this.applyTransform();
     this.fit();
+    this.updateTransformInputs();
   }
 
   private pushHistory(): void {
@@ -7057,9 +7207,10 @@ export class TextureView {
 
   private rotate(delta: number): void {
     if (!this.mesh) return;
-    this.rotation = (this.rotation + delta + 360) % 360;
+    this.rotation = this.normalizeAngle(this.rotation + delta);
     this.applyTransform();
     this.fit();
+    this.updateTransformInputs();
   }
 
   private flip(axis: 'h' | 'v'): void {
@@ -7071,6 +7222,7 @@ export class TextureView {
     else this.flipV = !this.flipV;
     this.applyTransform();
     this.fit();
+    this.updateTransformInputs();
   }
 
   private showTextureMenu(x: number, y: number): void {
@@ -7194,7 +7346,8 @@ export class TextureView {
       aiSeqSelected: [...this.aiSeqSelected].sort((left, right) => left - right),
       rotation: this.rotation,
       flipH: this.flipH,
-      flipV: this.flipV
+      flipV: this.flipV,
+      scale: this.transformScale
     };
   }
 
@@ -7319,7 +7472,9 @@ export class TextureView {
       this.rotation = snapshot.rotation;
       this.flipH = snapshot.flipH;
       this.flipV = snapshot.flipV;
+      this.transformScale = snapshot.scale ?? 1;
       this.applyTransform();
+      this.updateTransformInputs();
       this.updateCamera();
       this.renderer.render(this.scene, this.camera);
     } finally {

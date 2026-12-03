@@ -38,6 +38,16 @@ export class SettingsView {
               </div>
             </div>
             <div class="settings-row">
+              <div class="settings-label">关闭窗口时</div>
+              <div class="settings-control">
+                <select id="set-close-behavior">
+                  <option value="ask">每次询问</option>
+                  <option value="tray">最小化到托盘</option>
+                  <option value="quit">直接退出</option>
+                </select>
+              </div>
+            </div>
+            <div class="settings-row">
               <div class="settings-label">语言</div>
               <div class="settings-control">
                 <select id="set-language">
@@ -205,6 +215,7 @@ export class SettingsView {
     });
 
     const theme = this.element.querySelector('#set-theme') as HTMLSelectElement;
+    const closeBehavior = this.element.querySelector('#set-close-behavior') as HTMLSelectElement;
     const language = this.element.querySelector('#set-language') as HTMLSelectElement;
     const undoLimit = this.element.querySelector('#set-undo-limit') as HTMLInputElement;
     const exportDir = this.element.querySelector('#set-export-dir') as HTMLInputElement;
@@ -218,6 +229,9 @@ export class SettingsView {
 
     theme.addEventListener('change', () => {
       this.patch({ theme: theme.value as Theme });
+    });
+    closeBehavior.addEventListener('change', () => {
+      this.patch({ closeBehavior: closeBehavior.value as Settings['closeBehavior'] });
     });
     language.addEventListener('change', () => {
       this.patch({ language: language.value as Settings['language'] });
@@ -347,6 +361,7 @@ export class SettingsView {
     this.current = { ...settings };
     this.appInfo = appInfo;
     (this.element.querySelector('#set-theme') as HTMLSelectElement).value = settings.theme;
+    (this.element.querySelector('#set-close-behavior') as HTMLSelectElement).value = settings.closeBehavior;
     (this.element.querySelector('#set-language') as HTMLSelectElement).value = settings.language;
     (this.element.querySelector('#set-undo-limit') as HTMLInputElement).value = String(normalizeUndoHistoryLimit(settings.undoHistoryLimit));
     (this.element.querySelector('#set-export-dir') as HTMLInputElement).value = settings.exportDir;

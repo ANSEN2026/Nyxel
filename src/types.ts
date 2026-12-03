@@ -22,6 +22,7 @@ export interface Settings {
   cacheDir: string;
   ffmpegPath: string;
   screenshotHotkey: string;
+  closeBehavior: 'ask' | 'tray' | 'quit';
   undoHistoryLimit: number;
   updateChannel: UpdateChannel;
   colorCount: number;
@@ -318,6 +319,8 @@ export interface NyxelApi {
     toggleMaximize: () => Promise<boolean>;
     isMaximized: () => Promise<boolean>;
     close: () => Promise<void>;
+    closeChoice: (choice: 'tray' | 'quit' | 'cancel', remember: boolean) => Promise<void>;
+    onClosePrompt: (callback: () => void) => () => void;
   };
   dialog: {
     openImage: () => Promise<string | null>;

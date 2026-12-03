@@ -143,6 +143,21 @@ appRoot.innerHTML = `
       去爱发电支持 <span aria-hidden="true">↗</span>
     </a>
   </aside>
+  <div class="close-prompt hidden" id="close-prompt" role="dialog" aria-modal="true" aria-labelledby="close-prompt-title">
+    <div class="close-prompt-card">
+      <h3 id="close-prompt-title">关闭 Texture map</h3>
+      <p>要最小化到右下角通知区域，还是退出应用？</p>
+      <label class="close-prompt-remember">
+        <input id="close-remember" type="checkbox">
+        记住我的选择
+      </label>
+      <div class="close-prompt-actions">
+        <button type="button" data-close-choice="cancel">取消</button>
+        <button type="button" class="primary" data-close-choice="tray">最小化到托盘</button>
+        <button type="button" class="danger" data-close-choice="quit">退出应用</button>
+      </div>
+    </div>
+  </div>
   <div class="toast-container" id="toast-container"></div>
 `;
 
@@ -634,6 +649,36 @@ function bindWindowControls(): void {
   });
 }
 
+function bindClosePrompt(): void {
+  const prompt = document.querySelector('#close-prompt') as HTMLElement | null;
+  const remember = document.querySelector('#close-remember') as HTMLInputElement | null;
+  if (!prompt || !remember) return;
+  let inFlight = false;
+  const choose = (choice: 'tray' | 'quit' | 'cancel'): void => {
+    if (inFlight) return;
+    inFlight = true;
+    prompt.classList.add('hidden');
+    void window.nyxel.window.closeChoice(choice, remember.checked);
+  };
+  window.nyxel.window.onClosePrompt(() => {
+    inFlight = false;
+    remember.checked = false;
+    prompt.classList.remove('hidden');
+    prompt.querySelector<HTMLButtonElement>('[data-close-choice="tray"]')?.focus();
+  });
+  prompt.addEventListener('click', (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLElement>('[data-close-choice]');
+    if (!button) return;
+    choose(button.dataset.closeChoice as 'tray' | 'quit' | 'cancel');
+  });
+  window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !prompt.classList.contains('hidden')) {
+      event.preventDefault();
+      choose('cancel');
+    }
+  });
+}
+
 function bindKeyboard(): void {
   window.addEventListener('keydown', (event) => {
     if (!event.ctrlKey || event.altKey) return;
@@ -792,6 +837,7 @@ async function bootstrap(): Promise<void> {
 
   bindSidebar();
   bindWindowControls();
+  bindClosePrompt();
   bindKeyboard();
   bindDrop();
   bindNav();
