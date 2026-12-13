@@ -45,13 +45,13 @@ export function startTitleWave(canvas: HTMLCanvasElement): () => void {
     if (gradient && gradientKey === key) return gradient;
     const next = ctx.createLinearGradient(0, height, 0, 0);
     if (glacier) {
-      next.addColorStop(0, 'rgba(47, 143, 221, 0.3)');
-      next.addColorStop(0.55, 'rgba(112, 190, 242, 0.74)');
-      next.addColorStop(1, 'rgba(224, 244, 255, 0.94)');
+      next.addColorStop(0, 'rgba(124, 108, 255, 0.3)');
+      next.addColorStop(0.55, 'rgba(99, 102, 241, 0.74)');
+      next.addColorStop(1, 'rgba(99, 102, 241, 0.94)');
     } else {
-      next.addColorStop(0, 'rgba(138, 109, 47, 0.32)');
-      next.addColorStop(0.55, 'rgba(212, 175, 55, 0.76)');
-      next.addColorStop(1, 'rgba(255, 238, 180, 0.96)');
+      next.addColorStop(0, 'rgba(168, 85, 247, 0.32)');
+      next.addColorStop(0.55, 'rgba(99, 102, 241, 0.76)');
+      next.addColorStop(1, 'rgba(147, 197, 253, 0.96)');
     }
     gradient = next;
     gradientKey = key;
@@ -99,9 +99,7 @@ export function startTitleWave(canvas: HTMLCanvasElement): () => void {
       ctx.fillRect(x, height - barHeight, barWidth, barHeight);
     }
     ctx.globalAlpha = 0.5;
-    ctx.fillStyle = document.documentElement.dataset.theme === 'light'
-      ? 'rgba(112, 190, 242, 0.24)'
-      : 'rgba(212, 175, 55, 0.24)';
+    ctx.fillStyle = 'rgba(124, 108, 255, 0.24)';
     ctx.fillRect(0, height - 1, width, 1);
     ctx.globalAlpha = 1;
     if (animate) lastFrame = performance.now();

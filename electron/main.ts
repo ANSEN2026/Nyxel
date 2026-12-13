@@ -426,7 +426,6 @@ async function resetLocalAccount(): Promise<AccountActionResult> {
 let tray: Tray | null = null;
 let isQuitting = false;
 let closePromptOpen = false;
-let trayHintShown = false;
 
 function showMainWindow(): void {
   if (!mainWindow) return;
@@ -461,14 +460,7 @@ function ensureTray(): Tray {
 function hideToTray(): void {
   if (!mainWindow) return;
   mainWindow.hide();
-  const activeTray = ensureTray();
-  if (!trayHintShown && process.platform === 'win32') {
-    trayHintShown = true;
-    activeTray.displayBalloon({
-      title: 'Texture map',
-      content: '已最小化到右下角通知区域，双击图标可以恢复。'
-    });
-  }
+  ensureTray();
 }
 
 function createWindow(): void {

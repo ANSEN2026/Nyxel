@@ -376,6 +376,7 @@ function readResourceTab(): ResourceTab {
 let settings: Settings;
 let appInfo: AppInfo;
 let currentView: ViewName = 'home';
+let viewAnimationReady = false;
 let resourceTab: ResourceTab = readResourceTab();
 let resourceShell: HTMLElement | null = null;
 let homeView: HomeView;
@@ -676,6 +677,19 @@ function showView(view: ViewName): void {
   } else {
     modelView.activate();
     updateTitle('模型');
+  }
+
+  if (viewAnimationReady) {
+    const activeElement = showingResource
+      ? resourceShell
+      : (Array.from(workspace.children).find((child) => (
+        child.classList.contains('view') && !child.classList.contains('hidden')
+      )) as HTMLElement | undefined) ?? null;
+    if (activeElement) {
+      activeElement.classList.remove('view-enter');
+      void activeElement.offsetWidth;
+      activeElement.classList.add('view-enter');
+    }
   }
 }
 
@@ -1002,6 +1016,7 @@ async function bootstrap(): Promise<void> {
   };
 
   showView('home');
+  viewAnimationReady = true;
   status.set('就绪', '', '');
   void refreshUpdateIndicator();
   void refreshPluginIndicator();
