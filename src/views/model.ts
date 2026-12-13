@@ -1132,6 +1132,12 @@ export class ModelView {
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(this.body);
     this.resizeObserver.observe(this.canvas);
+    window.addEventListener('blur', () => this.pauseRenderLoop());
+    window.addEventListener('focus', () => this.resumeRenderLoop());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.pauseRenderLoop();
+      else this.resumeRenderLoop();
+    });
     this.resize();
     this.fitUv();
   }
@@ -5501,14 +5507,15 @@ export class ModelView {
     disposeGroup(this.modelSelectionGroup);
   }
 
-  activate(): void {
-    this.active = true;
-    this.controls.enabled = this.mode === '3d' && this.altHeld;
-    this.updateNavCursor();
-    this.resize();
-    this.resizeMaterialBall();
+  private renderLoopAllowed(): boolean {
+    return this.active && !document.hidden && document.hasFocus();
+  }
+
+  private startRenderLoop(): void {
+    if (!this.renderLoopAllowed()) return;
+    cancelAnimationFrame(this.raf);
     const loop = () => {
-      if (!this.active) return;
+      if (!this.renderLoopAllowed()) return;
       if (this.mode === 'uv') {
         this.renderer.render(this.uvScene, this.uvCamera);
       } else {
@@ -5518,14 +5525,37 @@ export class ModelView {
       }
       this.raf = requestAnimationFrame(loop);
     };
-    cancelAnimationFrame(this.raf);
     this.raf = requestAnimationFrame(loop);
+  }
+
+  private stopRenderLoop(): void {
+    cancelAnimationFrame(this.raf);
+    this.raf = 0;
+  }
+
+  private pauseRenderLoop(): void {
+    if (!this.active) return;
+    this.stopRenderLoop();
+    this.endNavigation();
+  }
+
+  private resumeRenderLoop(): void {
+    if (this.active) this.startRenderLoop();
+  }
+
+  activate(): void {
+    this.active = true;
+    this.controls.enabled = this.mode === '3d' && this.altHeld;
+    this.updateNavCursor();
+    this.resize();
+    this.resizeMaterialBall();
+    this.startRenderLoop();
   }
 
   deactivate(): void {
     this.active = false;
     this.controls.enabled = false;
     this.endNavigation();
-    cancelAnimationFrame(this.raf);
+    this.stopRenderLoop();
   }
 }

@@ -1,9 +1,12 @@
 import type {
+  RifeProgress,
+  RifeStatus,
   VideoAudio,
   VideoCodec,
   VideoCompressOptions,
   VideoFps,
   VideoInfo,
+  VideoInterpolateResult,
   VideoProgress,
   VideoResolution,
   VideoStatus,
@@ -38,6 +41,11 @@ export class VideoView {
   private outputPath = '';
   private busy = false;
   private status: VideoStatus | null = null;
+  private mode: 'compress' | 'interpolate' = 'compress';
+  private rifeStatus: RifeStatus | null = null;
+  private rifeBusy = false;
+  private rifeOutputPath = '';
+  private rifeLimitsOk = true;
 
   private empty: HTMLElement;
   private workspace: HTMLElement;
@@ -64,6 +72,22 @@ export class VideoView {
   private runtimePercent: HTMLElement;
   private runtimeButton: HTMLButtonElement;
   private runtimeLabel: HTMLElement;
+  private tabs: HTMLButtonElement[];
+  private compressPanels: HTMLElement[];
+  private interpolatePanels: HTMLElement[];
+  private rifeTarget: HTMLElement;
+  private rifeLimitHint: HTMLElement;
+  private rifeRuntime: HTMLElement;
+  private rifeRuntimeText: HTMLElement;
+  private rifeRuntimeBar: HTMLElement;
+  private rifeRuntimePercent: HTMLElement;
+  private rifeDownloadButton: HTMLButtonElement;
+  private rifeStartButton: HTMLButtonElement;
+  private rifeCancelButton: HTMLButtonElement;
+  private rifeShowOutputButton: HTMLButtonElement;
+  private rifeProgressBar: HTMLElement;
+  private rifeProgressText: HTMLElement;
+  private rifeResult: HTMLElement;
   private applyingPreset = false;
 
   constructor(callbacks: ViewCallbacks) {
@@ -74,6 +98,10 @@ export class VideoView {
       <div class="view-toolbar">
         <strong class="files-title">视频压缩</strong>
         <span class="files-sub" id="video-runtime-label">检查 ffmpeg…</span>
+        <div class="video-tabs">
+          <button type="button" data-video-tab="compress" class="active">压缩</button>
+          <button type="button" data-video-tab="interpolate">AI 补帧</button>
+        </div>
         <span class="spacer"></span>
         <button data-action="choose" class="primary">选择视频</button>
         <button data-action="open-output">输出文件夹</button>
@@ -120,7 +148,7 @@ export class VideoView {
             </div>
           </section>
 
-          <section class="video-settings">
+          <section class="video-settings" data-video-panel="compress">
             <div class="video-setting-row">
               <label for="video-preset">压缩预设</label>
               <select id="video-preset">
@@ -178,7 +206,7 @@ export class VideoView {
             <div class="video-setting-hint">「平衡」会把分辨率限制在 1080p 并使用更小的音频码率；「小体积」使用 H.265、720p、30fps 和 AAC 64k，文件会明显更小，但需要较新的播放器。要完全保留清晰度，请选择「原始画质（不重编码）」。</div>
           </section>
 
-          <section class="video-run">
+          <section class="video-run" data-video-panel="compress">
             <div class="video-progress-wrap">
               <div class="video-progress-track"><div id="video-progress-bar"></div></div>
               <div class="video-progress-text" id="video-progress-text">选择视频后开始压缩</div>
@@ -189,6 +217,48 @@ export class VideoView {
               <button data-action="show-output" class="hidden">打开输出文件</button>
             </div>
             <div class="video-result hidden" id="video-result"></div>
+          </section>
+
+          <section class="video-settings hidden" data-video-panel="interpolate">
+            <div class="video-setting-row">
+              <label>补帧引擎</label>
+              <span class="video-static-value">RIFE AI · 2×</span>
+            </div>
+            <div class="video-setting-row">
+              <label>目标帧率</label>
+              <span class="video-static-value" id="rife-target">选择视频后显示</span>
+            </div>
+            <div class="video-setting-row">
+              <label>限制</label>
+              <span class="video-static-value">最高 1080p · 最长 5 分钟 · 最多 9000 帧</span>
+            </div>
+            <div class="video-setting-hint" id="rife-limit-hint">
+              AI 补帧会先把视频拆成逐帧图片，再补帧并重新编码；临时文件可能占用数 GB，请确保磁盘空间充足。
+            </div>
+            <div class="video-runtime hidden" id="rife-runtime">
+              <div class="video-runtime-info">
+                <strong>需要 RIFE 补帧运行时</strong>
+                <span id="rife-runtime-text">首次使用需要下载 RIFE 运行时和模型（约 411 MB）。</span>
+              </div>
+              <div class="video-runtime-progress">
+                <div class="video-progress-track"><div id="rife-runtime-bar"></div></div>
+                <span id="rife-runtime-percent">0%</span>
+              </div>
+              <button class="primary" data-action="download-rife">下载 RIFE</button>
+            </div>
+          </section>
+
+          <section class="video-run hidden" data-video-panel="interpolate">
+            <div class="video-progress-wrap">
+              <div class="video-progress-track"><div id="rife-progress-bar"></div></div>
+              <div class="video-progress-text" id="rife-progress-text">选择视频后开始 AI 补帧</div>
+            </div>
+            <div class="video-actions">
+              <button class="primary" data-action="interpolate" disabled>开始 AI 补帧（2×）</button>
+              <button data-action="rife-cancel" disabled>取消</button>
+              <button data-action="rife-show-output" class="hidden">打开输出文件</button>
+            </div>
+            <div class="video-result hidden" id="rife-result"></div>
           </section>
         </div>
       </div>
@@ -219,8 +289,26 @@ export class VideoView {
     this.runtimePercent = this.element.querySelector('#video-runtime-percent') as HTMLElement;
     this.runtimeButton = this.element.querySelector('[data-action="download"]') as HTMLButtonElement;
     this.runtimeLabel = this.element.querySelector('#video-runtime-label') as HTMLElement;
+    this.tabs = [...this.element.querySelectorAll<HTMLButtonElement>('[data-video-tab]')];
+    this.compressPanels = [...this.element.querySelectorAll<HTMLElement>('[data-video-panel="compress"]')];
+    this.interpolatePanels = [...this.element.querySelectorAll<HTMLElement>('[data-video-panel="interpolate"]')];
+    this.rifeTarget = this.element.querySelector('#rife-target') as HTMLElement;
+    this.rifeLimitHint = this.element.querySelector('#rife-limit-hint') as HTMLElement;
+    this.rifeRuntime = this.element.querySelector('#rife-runtime') as HTMLElement;
+    this.rifeRuntimeText = this.element.querySelector('#rife-runtime-text') as HTMLElement;
+    this.rifeRuntimeBar = this.element.querySelector('#rife-runtime-bar') as HTMLElement;
+    this.rifeRuntimePercent = this.element.querySelector('#rife-runtime-percent') as HTMLElement;
+    this.rifeDownloadButton = this.element.querySelector('[data-action="download-rife"]') as HTMLButtonElement;
+    this.rifeStartButton = this.element.querySelector('[data-action="interpolate"]') as HTMLButtonElement;
+    this.rifeCancelButton = this.element.querySelector('[data-action="rife-cancel"]') as HTMLButtonElement;
+    this.rifeShowOutputButton = this.element.querySelector('[data-action="rife-show-output"]') as HTMLButtonElement;
+    this.rifeProgressBar = this.element.querySelector('#rife-progress-bar') as HTMLElement;
+    this.rifeProgressText = this.element.querySelector('#rife-progress-text') as HTMLElement;
+    this.rifeResult = this.element.querySelector('#rife-result') as HTMLElement;
 
     this.bindEvents();
+    this.setMode('compress');
+    window.nyxel.video.onRifeProgress((progress) => this.onRifeProgress(progress));
     this.applyPreset('balanced');
     window.nyxel.video.onProgress((progress) => this.onProgress(progress));
   }
@@ -234,6 +322,18 @@ export class VideoView {
     this.element.querySelector('[data-action="cancel"]')?.addEventListener('click', () => void this.cancelCompress());
     this.element.querySelector('[data-action="show-output"]')?.addEventListener('click', () => {
       if (this.outputPath) void window.nyxel.app.showItemInFolder(this.outputPath);
+    });
+    this.tabs.forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const mode = tab.dataset.videoTab === 'interpolate' ? 'interpolate' : 'compress';
+        this.setMode(mode);
+      });
+    });
+    this.rifeDownloadButton.addEventListener('click', () => void this.downloadRife());
+    this.rifeStartButton.addEventListener('click', () => void this.startInterpolate());
+    this.rifeCancelButton.addEventListener('click', () => void this.cancelInterpolate());
+    this.rifeShowOutputButton.addEventListener('click', () => {
+      if (this.rifeOutputPath) void window.nyxel.app.showItemInFolder(this.rifeOutputPath);
     });
 
     this.presetSelect.addEventListener('change', () => this.applyPreset(this.presetSelect.value));
@@ -262,7 +362,9 @@ export class VideoView {
       this.element.classList.add('video-drop');
     });
     this.element.addEventListener('dragleave', (event) => {
-      if (event.target === this.element) this.element.classList.remove('video-drop');
+      if (!this.element.contains(event.relatedTarget as Node | null)) {
+        this.element.classList.remove('video-drop');
+      }
     });
     this.element.addEventListener('drop', (event) => {
       event.preventDefault();
@@ -270,9 +372,14 @@ export class VideoView {
       this.element.classList.remove('video-drop');
       const file = event.dataTransfer?.files?.[0];
       if (!file) return;
-      const path = (file as File & { path?: string }).path;
+      let path = '';
+      try {
+        path = window.nyxel.library.getPathForFile(file) || '';
+      } catch {
+        path = '';
+      }
       if (!path) {
-        this.callbacks.toast('请使用「选择视频」按钮导入文件', 'info');
+        this.callbacks.toast('无法定位拖入的视频文件，请使用「选择视频」按钮', 'info');
         return;
       }
       if (!VIDEO_EXTS.includes(`.${file.name.split('.').pop()?.toLowerCase()}`)) {
@@ -313,6 +420,175 @@ export class VideoView {
       this.runtimeLabel.textContent = '无法检查 ffmpeg';
       this.callbacks.toast(`检查 ffmpeg 失败：${error instanceof Error ? error.message : String(error)}`, 'error');
     }
+    void this.refreshRifeStatus();
+  }
+
+  private setMode(mode: 'compress' | 'interpolate'): void {
+    this.mode = mode;
+    this.tabs.forEach((tab) => tab.classList.toggle('active', tab.dataset.videoTab === mode));
+    this.compressPanels.forEach((panel) => panel.classList.toggle('hidden', mode !== 'compress'));
+    this.interpolatePanels.forEach((panel) => panel.classList.toggle('hidden', mode !== 'interpolate'));
+    if (mode === 'interpolate') void this.refreshRifeStatus();
+    this.updateButtons();
+  }
+
+  private async refreshRifeStatus(): Promise<void> {
+    try {
+      this.rifeStatus = await window.nyxel.video.rifeStatus();
+      this.renderRifeStatus();
+      if (this.rifeStatus.progress) this.onRifeProgress(this.rifeStatus.progress);
+    } catch {
+      this.rifeStatus = null;
+      this.rifeRuntime.classList.remove('hidden');
+      this.rifeRuntimeText.textContent = '无法检查 RIFE 运行时';
+    }
+    this.updateButtons();
+  }
+
+  private renderRifeStatus(): void {
+    const available = Boolean(this.rifeStatus?.available);
+    const downloading = Boolean(this.rifeStatus?.downloading);
+    this.rifeRuntime.classList.toggle('hidden', available);
+    this.rifeDownloadButton.disabled = downloading;
+    this.rifeDownloadButton.textContent = downloading ? '下载中…' : '下载 RIFE';
+    if (!available && !downloading) {
+      this.rifeRuntimeText.textContent = '首次使用需要下载 RIFE 运行时和模型（约 411 MB）。';
+    }
+    this.updateRifeTarget();
+  }
+
+  private updateRifeTarget(): void {
+    if (!this.info) {
+      this.rifeTarget.textContent = '选择视频后显示';
+      this.rifeLimitsOk = false;
+      this.rifeLimitHint.textContent = 'AI 补帧会先把视频拆成逐帧图片，再补帧并重新编码；临时文件可能占用数 GB，请确保磁盘空间充足。';
+      this.rifeLimitHint.classList.remove('warn');
+      return;
+    }
+    const fps = this.info.fps > 0 ? this.info.fps : 30;
+    const target = fps * 2;
+    const frames = Math.max(1, Math.round(this.info.duration * fps));
+    const problems: string[] = [];
+    if (this.info.height > 1080) problems.push(`分辨率 ${this.info.height}p 超过 1080p`);
+    if (this.info.duration > 300.01) problems.push(`时长 ${this.formatDuration(this.info.duration)} 超过 5 分钟`);
+    if (frames > 9000) problems.push(`输入帧数约 ${frames} 超过 9000`);
+    this.rifeLimitsOk = problems.length === 0;
+    this.rifeTarget.textContent = `${fps.toFixed(2)} fps → ${target.toFixed(2)} fps · ${this.info.width} × ${this.info.height} · ${this.formatDuration(this.info.duration)}`;
+    this.rifeLimitHint.textContent = problems.length
+      ? `当前视频不满足限制：${problems.join('；')}。请先用视频压缩或裁剪处理。`
+      : 'AI 补帧会先把视频拆成逐帧图片，再补帧并重新编码；临时文件可能占用数 GB，请确保磁盘空间充足。';
+    this.rifeLimitHint.classList.toggle('warn', problems.length > 0);
+  }
+
+  private async downloadRife(): Promise<void> {
+    if (this.rifeDownloadButton.disabled) return;
+    this.rifeDownloadButton.disabled = true;
+    this.rifeDownloadButton.textContent = '下载中…';
+    this.rifeRuntimeBar.style.width = '0%';
+    this.rifeRuntimePercent.textContent = '0%';
+    this.rifeRuntimeText.textContent = '连接 RIFE 下载服务器…';
+    try {
+      const result = await window.nyxel.video.downloadRife();
+      if (!result.ok) {
+        const message = result.error ?? '未知错误';
+        this.callbacks.toast(`RIFE 下载失败：${message}`, 'error');
+        await this.refreshRifeStatus();
+        this.rifeRuntimeText.textContent = `RIFE 下载失败：${message}`;
+        return;
+      }
+      this.callbacks.toast('RIFE 运行时已就绪', 'success');
+      await this.refreshRifeStatus();
+    } catch (error) {
+      this.callbacks.toast(`RIFE 下载失败：${error instanceof Error ? error.message : String(error)}`, 'error');
+    } finally {
+      this.rifeDownloadButton.disabled = false;
+      this.rifeDownloadButton.textContent = '下载 RIFE';
+    }
+  }
+
+  private async startInterpolate(): Promise<void> {
+    if (!this.info || this.rifeBusy || this.busy) return;
+    if (!this.status?.available) {
+      this.callbacks.toast('请先下载 ffmpeg 运行时', 'info');
+      this.runtime.classList.remove('hidden');
+      return;
+    }
+    if (!this.rifeStatus?.available) {
+      this.rifeRuntime.classList.remove('hidden');
+      this.callbacks.toast('请先下载 RIFE 补帧运行时', 'info');
+      return;
+    }
+    if (!this.rifeLimitsOk) {
+      this.callbacks.toast('当前视频超过 AI 补帧限制，请先压缩或裁剪', 'info');
+      return;
+    }
+
+    this.rifeBusy = true;
+    this.rifeOutputPath = '';
+    this.rifeResult.classList.add('hidden');
+    this.rifeShowOutputButton.classList.add('hidden');
+    this.rifeProgressBar.style.width = '0%';
+    this.rifeProgressText.textContent = '准备 AI 补帧…';
+    this.updateButtons();
+    try {
+      const result: VideoInterpolateResult = await window.nyxel.video.interpolate({
+        input: this.info.path,
+        outputDir: this.outputDir || this.status.defaultOutputDir
+      });
+      if (result.ok && result.output) {
+        this.rifeOutputPath = result.output;
+        this.rifeResult.textContent = `已生成：${result.output}${result.size ? ` · ${formatBytes(result.size)}` : ''}`;
+        this.rifeResult.classList.remove('hidden');
+        this.rifeShowOutputButton.classList.remove('hidden');
+        this.rifeProgressBar.style.width = '100%';
+        this.rifeProgressText.textContent = 'AI 补帧完成';
+        this.callbacks.toast('AI 补帧完成', 'success');
+      } else if (result.cancelled) {
+        this.rifeProgressText.textContent = '已取消';
+        this.callbacks.toast('已取消 AI 补帧', 'info');
+      } else {
+        this.rifeProgressText.textContent = `AI 补帧失败：${result.error ?? '未知错误'}`;
+        this.callbacks.toast(`AI 补帧失败：${result.error ?? '未知错误'}`, 'error');
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.rifeProgressText.textContent = `AI 补帧失败：${message}`;
+      this.callbacks.toast(`AI 补帧失败：${message}`, 'error');
+    } finally {
+      this.rifeBusy = false;
+      this.updateButtons();
+    }
+  }
+
+  private async cancelInterpolate(): Promise<void> {
+    if (!this.rifeBusy) return;
+    const cancelled = await window.nyxel.video.cancelInterpolate();
+    if (cancelled) this.rifeProgressText.textContent = '正在取消…';
+  }
+
+  private onRifeProgress(progress: RifeProgress): void {
+    if (!this.active) return;
+    if (progress.phase === 'download' || progress.phase === 'extract') {
+      this.rifeRuntime.classList.remove('hidden');
+      const percent = Math.max(0, Math.min(100, progress.percent || 0));
+      this.rifeRuntimeBar.style.width = `${percent}%`;
+      this.rifeRuntimePercent.textContent = `${percent.toFixed(0)}%`;
+      if (progress.message) this.rifeRuntimeText.textContent = progress.message;
+      return;
+    }
+    if (
+      progress.phase === 'frames' ||
+      progress.phase === 'interpolate' ||
+      progress.phase === 'encode' ||
+      progress.phase === 'done' ||
+      progress.phase === 'error'
+    ) {
+      const percent = Math.max(0, Math.min(100, progress.percent || 0));
+      this.rifeProgressBar.style.width = `${percent}%`;
+      if (progress.phase === 'error') this.rifeProgressText.textContent = progress.message ?? 'AI 补帧失败';
+      else if (progress.phase === 'done') this.rifeProgressText.textContent = 'AI 补帧完成';
+      else this.rifeProgressText.textContent = progress.message ?? `AI 补帧 ${percent.toFixed(0)}%`;
+    }
   }
 
   private async downloadRuntime(): Promise<void> {
@@ -342,6 +618,7 @@ export class VideoView {
 
   async loadPath(path: string): Promise<void> {
     this.info = null;
+    this.updateRifeTarget();
     this.empty.classList.add('hidden');
     this.workspace.classList.remove('hidden');
     this.fileName.textContent = basename(path);
@@ -362,6 +639,12 @@ export class VideoView {
       this.workspace.classList.remove('hidden');
       this.renderInfo(result.info);
       this.progressText.textContent = '设置参数后点「开始压缩」';
+      this.rifeOutputPath = '';
+      this.rifeResult.classList.add('hidden');
+      this.rifeShowOutputButton.classList.add('hidden');
+      this.rifeProgressBar.style.width = '0%';
+      this.rifeProgressText.textContent = '设置参数后点「开始 AI 补帧」';
+      this.updateRifeTarget();
       this.updateButtons();
     } catch (error) {
       this.callbacks.toast(`读取视频失败：${error instanceof Error ? error.message : String(error)}`, 'error');
@@ -424,14 +707,15 @@ export class VideoView {
   }
 
   private updateControlState(): void {
+    const blocked = this.busy || this.rifeBusy;
     const copyMode = this.codecSelect.value === 'copy';
-    this.crfInput.disabled = this.busy || copyMode;
-    this.resolutionSelect.disabled = this.busy || copyMode;
-    this.fpsSelect.disabled = this.busy || copyMode;
-    this.presetSelect.disabled = this.busy;
-    this.codecSelect.disabled = this.busy;
-    this.audioSelect.disabled = this.busy;
-    this.outputInput.disabled = this.busy;
+    this.crfInput.disabled = blocked || copyMode;
+    this.resolutionSelect.disabled = blocked || copyMode;
+    this.fpsSelect.disabled = blocked || copyMode;
+    this.presetSelect.disabled = blocked;
+    this.codecSelect.disabled = blocked;
+    this.audioSelect.disabled = blocked;
+    this.outputInput.disabled = blocked;
   }
 
   private async chooseOutputDir(): Promise<void> {
@@ -442,7 +726,7 @@ export class VideoView {
   }
 
   private async startCompress(): Promise<void> {
-    if (!this.info || this.busy) return;
+    if (!this.info || this.busy || this.rifeBusy) return;
     if (!this.status?.available) {
       this.callbacks.toast('请先下载 ffmpeg 运行时', 'info');
       this.runtime.classList.remove('hidden');
@@ -511,9 +795,18 @@ export class VideoView {
   }
 
   private updateButtons(): void {
-    const ready = Boolean(this.info) && !this.busy;
+    const ready = Boolean(this.info) && !this.busy && !this.rifeBusy;
     this.startButton.disabled = !ready || !this.status?.available;
     this.cancelButton.disabled = !this.busy;
+    this.rifeStartButton.disabled =
+      !ready ||
+      !this.status?.available ||
+      !this.rifeStatus?.available ||
+      !this.rifeLimitsOk;
+    this.rifeCancelButton.disabled = !this.rifeBusy;
+    this.tabs.forEach((tab) => {
+      tab.disabled = this.busy || this.rifeBusy;
+    });
     this.updateControlState();
   }
 

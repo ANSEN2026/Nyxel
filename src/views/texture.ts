@@ -70,6 +70,7 @@ interface TextureUndoSnapshot {
   penSelected: number;
   penVisible: boolean;
   aiSeqSelected: number[];
+  aiSeqFrameRotations?: Array<[number, number]>;
   rotation: number;
   flipH: boolean;
   flipV: boolean;
@@ -193,6 +194,7 @@ export class TextureView {
   private pixelPatches = new Map<number, PixelPatch>();
   private fileName = '';
   private filePath = '';
+  private sourceFilePath = '';
   private fileSize = 0;
 
   private rotation = 0;
@@ -491,6 +493,9 @@ export class TextureView {
   private aiSeqFrameRotations = new Map<number, number>();
   private aiSeqPreviewRotation: number | null = null;
   private aiSeqLiveRequested = false;
+  private aiSeqOverviewCache: HTMLCanvasElement | null = null;
+  private aiSeqOverviewKey = '';
+  private aiSeqOverviewSource: CanvasImageSource | null = null;
   private aiSeqRegion = { x: 0, y: 0, width: 1, height: 1 };
   private aiSeqRegionSelecting = false;
   private aiSeqRegionStart = { x: 0, y: 0 };
@@ -1124,7 +1129,7 @@ export class TextureView {
               <div class="compose-view-tools">
                 <div class="compose-view-row">
                   <button data-action="pack" class="compose-tool-button" title="通道打包">打包…</button>
-                  <span class="compose-view-hint">右键画布：适配 / 旋转 / 翻转</span>
+                  <span class="compose-view-hint">右键画布：适配窗口 · 旋转 / 翻转直接写入图片</span>
                 </div>
                 <div class="compose-view-row">
                   <span class="compose-view-label">通道</span>
@@ -1155,12 +1160,6 @@ export class TextureView {
                   <span class="compose-view-label">缩放</span>
                   <input id="transform-scale" type="range" min="10" max="400" step="1" value="100">
                   <span id="transform-scale-value" class="compose-value">100%</span>
-                  <button type="button" data-transform-scale-reset>原始</button>
-                </div>
-                <div class="compose-view-row">
-                  <button type="button" data-transform-reset>重置变换</button>
-                  <button type="button" data-transform-apply>应用变换到图片</button>
-                  <span class="compose-view-hint">先预览，应用后写入图片；空白保留透明，导出会包含已应用的变换</span>
                 </div>
               </div>
             </section>
@@ -1587,6 +1586,12 @@ export class TextureView {
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(this.body);
     this.resizeObserver.observe(this.canvas);
+    window.addEventListener('blur', () => this.pauseRenderLoop());
+    window.addEventListener('focus', () => this.resumeRenderLoop());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.pauseRenderLoop();
+      else this.resumeRenderLoop();
+    });
     this.resize();
   }
 
@@ -2283,22 +2288,22 @@ export class TextureView {
       this.applyTransform();
       this.updateTransformInputs();
     });
-    this.transformAngleInput.addEventListener('change', () => this.fit());
+    this.transformAngleInput.addEventListener('change', () => this.commitSliderTransform());
     this.transformScaleInput.addEventListener('input', () => {
       this.transformScale = THREE.MathUtils.clamp((Number(this.transformScaleInput.value) || 100) / 100, 0.1, 4);
       this.applyTransform();
       this.updateTransformInputs();
     });
+    this.transformScaleInput.addEventListener('change', () => this.commitSliderTransform());
     this.element.querySelectorAll<HTMLElement>('[data-transform-rotate]').forEach((button) => {
-      button.addEventListener('click', () => this.rotate(Number(button.dataset.transformRotate) || 0));
+      button.addEventListener('click', () => {
+        const delta = Number(button.dataset.transformRotate) || 0;
+        this.rotation = this.normalizeAngle(this.rotation + delta);
+        this.applyTransform();
+        this.updateTransformInputs();
+        this.commitSliderTransform();
+      });
     });
-    this.element.querySelector('[data-transform-scale-reset]')?.addEventListener('click', () => {
-      this.transformScale = 1;
-      this.applyTransform();
-      this.updateTransformInputs();
-    });
-    this.element.querySelector('[data-transform-reset]')?.addEventListener('click', () => this.resetTransform());
-    this.element.querySelector('[data-transform-apply]')?.addEventListener('click', () => this.applyImageTransform());
 
     this.element.querySelectorAll<HTMLElement>('[data-texture-tool]').forEach((button) => {
       button.addEventListener('click', () => {
@@ -2478,7 +2483,13 @@ export class TextureView {
   async loadFile(file: File): Promise<void> {
     try {
       const buffer = new Uint8Array(await file.arrayBuffer());
-      await this.loadBuffer(buffer, file.name, extname(file.name), '', file.size);
+      let filePath = '';
+      try {
+        filePath = window.nyxel.library.getPathForFile(file) || '';
+      } catch {
+        filePath = '';
+      }
+      await this.loadBuffer(buffer, file.name, extname(file.name), filePath, file.size);
     } catch (error) {
       this.callbacks.toast(`打开贴图失败：${error instanceof Error ? error.message : String(error)}`, 'error');
     }
@@ -2589,6 +2600,7 @@ export class TextureView {
     this.fileName = name;
     this.filePath = filePath;
     this.fileSize = size;
+    if (filePath) this.sourceFilePath = filePath;
     imageStore.set({ bitmap: source, width, height, name, path: filePath });
 
     if (options.preserveTransform) {
@@ -3007,7 +3019,7 @@ export class TextureView {
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
       if (!blob) throw new Error('PNG 编码失败');
       const data = new Uint8Array(await blob.arrayBuffer());
-      const saved = await window.nyxel.file.savePng(data, this.packOutputName());
+      const saved = await window.nyxel.file.savePng(data, this.exportFileName(), this.exportSourceDirectory());
       if (saved) this.callbacks.toast(`已导出：${saved}`, 'success');
     } catch (error) {
       this.callbacks.toast(
@@ -3552,10 +3564,13 @@ export class TextureView {
       gradient: '[data-gradient-apply]',
       path: '[data-path-apply]',
       cutout: '[data-ai-cut]',
-      normal: '[data-ai-normal-generate]',
-      sequence: '[data-ai-seq-apply]'
+      normal: '[data-ai-normal-generate]'
     };
     const owner = this.livePreviewOwner;
+    if (owner === 'sequence') {
+      this.applyAiSequenceOverview();
+      return;
+    }
     if (owner && moduleApply[owner]) {
       const button = this.element.querySelector<HTMLButtonElement>(moduleApply[owner]);
       if (button && !button.disabled) {
@@ -3616,7 +3631,7 @@ export class TextureView {
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
       if (!blob) throw new Error('PNG 编码失败');
       const data = new Uint8Array(await blob.arrayBuffer());
-      const saved = await window.nyxel.file.savePng(data, this.composeOutputName());
+      const saved = await window.nyxel.file.savePng(data, this.exportFileName(), this.exportSourceDirectory());
       if (saved) this.callbacks.toast(`已导出：${saved}`, 'success');
     } catch (error) {
       this.callbacks.toast(`导出失败：${error instanceof Error ? error.message : String(error)}`, 'error');
@@ -3657,6 +3672,19 @@ export class TextureView {
     return this.fileName.replace(/\.[^.]+$/, '') || 'texture';
   }
 
+  private exportSourceDirectory(): string {
+    if (!this.sourceFilePath) return '';
+    const match = this.sourceFilePath.match(/^(.*)[\\/][^\\/]*$/);
+    return match ? match[1] : '';
+  }
+
+  private exportFileName(): string {
+    const sourceName = this.sourceFilePath ? this.sourceFilePath.split(/[\\/]/).pop() || '' : '';
+    const name = sourceName || this.fileName || 'texture.png';
+    const base = name.replace(/\.[^.]+$/, '') || 'texture';
+    return `${base}.png`;
+  }
+
   private currentAiModel(): string {
     return this.aiEngine === 'upscayl' ? this.aiUpscaylModel : this.aiRealesrganModel;
   }
@@ -3692,26 +3720,30 @@ export class TextureView {
       return;
     }
     try {
+      let sourceBitmap: CanvasImageSource = this.bitmap as CanvasImageSource;
+      let sourceWidth = this.imageWidth;
+      let sourceHeight = this.imageHeight;
+      if (this.livePreviewOwner === 'sequence') {
+        const overview = this.aiSequenceOverviewCanvas();
+        if (overview) {
+          sourceBitmap = overview;
+          sourceWidth = overview.width;
+          sourceHeight = overview.height;
+        }
+      }
       const canvas = document.createElement('canvas');
-      canvas.width = this.imageWidth;
-      canvas.height = this.imageHeight;
+      canvas.width = sourceWidth;
+      canvas.height = sourceHeight;
       const context = canvas.getContext('2d', { willReadFrequently: true });
       if (!context) throw new Error('无法创建导出画布');
-      context.drawImage(this.bitmap as CanvasImageSource, 0, 0);
+      context.drawImage(sourceBitmap, 0, 0);
       if (this.levelsEnabled) this.applyLevelsToCanvas(canvas);
       if (this.curvesEnabled) this.applyCurvesToCanvas(canvas);
       this.applyAdjustmentsToCanvas(canvas);
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
       if (!blob) throw new Error('PNG 编码失败');
       const data = new Uint8Array(await blob.arrayBuffer());
-      const suffix = this.levelsEnabled && this.curvesEnabled
-        ? '_adjusted_export.png'
-        : this.levelsEnabled
-          ? '_levels_export.png'
-          : this.curvesEnabled
-            ? '_curves_export.png'
-            : '_export.png';
-      const saved = await window.nyxel.file.savePng(data, `${this.currentBaseName()}${suffix}`);
+      const saved = await window.nyxel.file.savePng(data, this.exportFileName(), this.exportSourceDirectory());
       if (saved) this.callbacks.toast(`已导出：${saved}`, 'success');
     } catch (error) {
       this.callbacks.toast(
@@ -4341,7 +4373,7 @@ export class TextureView {
       const blob = await new Promise<Blob | null>((resolve) => output.toBlob(resolve, 'image/png'));
       if (!blob) throw new Error('PNG 编码失败');
       const data = new Uint8Array(await blob.arrayBuffer());
-      const saved = await window.nyxel.file.savePng(data, `${this.currentBaseName()}_tile.png`);
+      const saved = await window.nyxel.file.savePng(data, this.exportFileName(), this.exportSourceDirectory());
       if (saved) this.callbacks.toast(`已导出：${saved}`, 'success');
     } catch (error) {
       this.callbacks.toast(`导出失败：${error instanceof Error ? error.message : String(error)}`, 'error');
@@ -4780,7 +4812,7 @@ export class TextureView {
       const blob = await new Promise<Blob | null>((resolve) => output.toBlob(resolve, 'image/png'));
       if (!blob) throw new Error('PNG 编码失败');
       const data = new Uint8Array(await blob.arrayBuffer());
-      const saved = await window.nyxel.file.savePng(data, `${this.currentBaseName()}_dispersion.png`);
+      const saved = await window.nyxel.file.savePng(data, this.exportFileName(), this.exportSourceDirectory());
       if (saved) this.callbacks.toast(`已导出：${saved}`, 'success');
     } catch (error) {
       this.callbacks.toast(`导出失败：${error instanceof Error ? error.message : String(error)}`, 'error');
@@ -5184,7 +5216,7 @@ export class TextureView {
       const blob = await new Promise<Blob | null>((resolve) => output.toBlob(resolve, 'image/png'));
       if (!blob) throw new Error('PNG 编码失败');
       const data = new Uint8Array(await blob.arrayBuffer());
-      const saved = await window.nyxel.file.savePng(data, `${this.currentBaseName()}_gradient.png`);
+      const saved = await window.nyxel.file.savePng(data, this.exportFileName(), this.exportSourceDirectory());
       if (saved) this.callbacks.toast(`已导出：${saved}`, 'success');
     } catch (error) {
       this.callbacks.toast(`导出失败：${error instanceof Error ? error.message : String(error)}`, 'error');
@@ -5384,7 +5416,7 @@ export class TextureView {
       const blob = await new Promise<Blob | null>((resolve) => output.toBlob(resolve, 'image/png'));
       if (!blob) throw new Error('PNG 编码失败');
       const data = new Uint8Array(await blob.arrayBuffer());
-      const saved = await window.nyxel.file.savePng(data, `${this.currentBaseName()}_path_gradient.png`);
+      const saved = await window.nyxel.file.savePng(data, this.exportFileName(), this.exportSourceDirectory());
       if (saved) this.callbacks.toast(`已导出：${saved}`, 'success');
     } catch (error) {
       this.callbacks.toast(`导出失败：${error instanceof Error ? error.message : String(error)}`, 'error');
@@ -6260,7 +6292,8 @@ export class TextureView {
       regionHeight
     };
     context.imageSmoothingEnabled = true;
-    context.drawImage(source.bitmap as CanvasImageSource, x, y, width, height);
+    const overview = this.aiSequenceOverviewCanvas();
+    context.drawImage((overview ?? source.bitmap) as CanvasImageSource, x, y, width, height);
 
     if (this.aiSeqRegion.width < 0.999 || this.aiSeqRegion.height < 0.999) {
       context.fillStyle = 'rgba(0, 0, 0, 0.45)';
@@ -6320,6 +6353,78 @@ export class TextureView {
     this.aiSeqStatus.textContent = `${cols} × ${rows} · 整体 ${globalRotation}°${this.aiSeqRegion.width < 0.999 || this.aiSeqRegion.height < 0.999 ? ' · 已框选分区' : ''}`;
     this.renderAiSequencePreview();
     this.updateAiSequenceLivePreview();
+  }
+
+  private aiSequenceOverviewCanvas(): HTMLCanvasElement | null {
+    const source = this.aiSequenceSource();
+    if (!source) return null;
+    const cols = this.clampSequenceGrid(this.aiSeqCols.value);
+    const rows = this.clampSequenceGrid(this.aiSeqRows.value);
+    const region = this.aiSeqRegion;
+    const globalRotation = ((Math.round(Number(this.aiSeqRotation.value) / 90) * 90) % 360 + 360) % 360;
+    const rotationKey = [...this.aiSeqFrameRotations.entries()]
+      .sort((left, right) => left[0] - right[0])
+      .map(([index, rotation]) => `${index}:${rotation}`)
+      .join(',');
+    const key = [
+      this.imageRevision,
+      cols,
+      rows,
+      region.x,
+      region.y,
+      region.width,
+      region.height,
+      globalRotation,
+      rotationKey
+    ].join('|');
+    if (
+      this.aiSeqOverviewCache &&
+      this.aiSeqOverviewSource === source.bitmap &&
+      this.aiSeqOverviewKey === key
+    ) {
+      return this.aiSeqOverviewCache;
+    }
+    const overview = document.createElement('canvas');
+    overview.width = source.width;
+    overview.height = source.height;
+    const context = overview.getContext('2d');
+    if (!context) return null;
+    context.imageSmoothingEnabled = true;
+    for (let index = 0; index < cols * rows; index += 1) {
+      const col = index % cols;
+      const row = Math.floor(index / cols);
+      const x0 = Math.max(0, Math.min(source.width - 1, Math.round((region.x + (col / cols) * region.width) * source.width)));
+      const x1 = Math.max(x0 + 1, Math.min(source.width, Math.round((region.x + ((col + 1) / cols) * region.width) * source.width)));
+      const y0 = Math.max(0, Math.min(source.height - 1, Math.round((region.y + (row / rows) * region.height) * source.height)));
+      const y1 = Math.max(y0 + 1, Math.min(source.height, Math.round((region.y + ((row + 1) / rows) * region.height) * source.height)));
+      const cellWidth = x1 - x0;
+      const cellHeight = y1 - y0;
+      const cell = document.createElement('canvas');
+      cell.width = cellWidth;
+      cell.height = cellHeight;
+      const cellContext = cell.getContext('2d');
+      if (!cellContext) continue;
+      cellContext.drawImage(source.bitmap as CanvasImageSource, x0, y0, cellWidth, cellHeight, 0, 0, cellWidth, cellHeight);
+      const frameRotation = ((Math.round((this.aiSeqFrameRotations.get(index) ?? 0) / 90) * 90) % 360 + 360) % 360;
+      const rotation = (globalRotation + frameRotation) % 360;
+      if (rotation === 0) {
+        context.drawImage(cell, x0, y0, cellWidth, cellHeight);
+        continue;
+      }
+      const swap = rotation === 90 || rotation === 270;
+      const rotatedWidth = swap ? cellHeight : cellWidth;
+      const rotatedHeight = swap ? cellWidth : cellHeight;
+      const scale = Math.min(cellWidth / Math.max(1, rotatedWidth), cellHeight / Math.max(1, rotatedHeight));
+      context.save();
+      context.translate(x0 + cellWidth / 2, y0 + cellHeight / 2);
+      context.rotate(THREE.MathUtils.degToRad(rotation));
+      context.drawImage(cell, -cellWidth * scale / 2, -cellHeight * scale / 2, cellWidth * scale, cellHeight * scale);
+      context.restore();
+    }
+    this.aiSeqOverviewCache = overview;
+    this.aiSeqOverviewKey = key;
+    this.aiSeqOverviewSource = source.bitmap;
+    return overview;
   }
 
   private aiSequenceFrameCanvas(index: number, previewRotation?: number): { canvas: HTMLCanvasElement; rotation: number } | null {
@@ -6405,14 +6510,13 @@ export class TextureView {
       this.clearLivePreview('sequence');
       return;
     }
-    const displayIndex = Math.min(this.aiSeqFrameIndex, frames.length - 1);
-    const index = frames[displayIndex];
-    const frame = this.aiSequenceFrameCanvas(index, this.aiSeqPreviewRotationFor(index));
-    if (!frame) return;
+    const overview = this.aiSequenceOverviewCanvas();
+    if (!overview) return;
     if (!this.livePreviewOwner || this.livePreviewOwner === 'sequence') {
-      this.showLivePreview('sequence', frame.canvas);
+      if (this.livePreviewOwner !== 'sequence' || this.livePreviewTexture?.image !== overview) {
+        this.showLivePreview('sequence', overview);
+      }
     }
-    this.aiSeqStatus.textContent = `帧 ${displayIndex + 1} / ${frames.length} · 单元格 ${index + 1} · 旋转 ${frame.rotation}°`;
   }
 
   private resetAiSequenceParameters(): void {
@@ -6659,6 +6763,27 @@ export class TextureView {
     }
     this.renderAiSequenceGrid();
     this.callbacks.toast(`已设置 ${frames.length} 帧旋转 ${rotation}°`, 'success');
+  }
+
+  private applyAiSequenceOverview(): void {
+    const overview = this.aiSequenceOverviewCanvas();
+    if (!overview) {
+      this.callbacks.toast('请先载入序列贴图', 'info');
+      return;
+    }
+    const snapshot = this.captureUndoSnapshot(true);
+    this.clearAllLivePreviews();
+    this.aiSeqRotation.value = '0';
+    this.aiSeqFrameRotation.value = '0';
+    this.aiSeqPreviewRotation = null;
+    this.aiSeqFrameRotations.clear();
+    this.setImage(overview, overview.width, overview.height, this.fileName || 'sequence.png', '', overview.width * overview.height * 4, {
+      preservePath: true,
+      skipNormalDetect: true,
+      undoSnapshot: snapshot
+    });
+    this.renderAiSequenceGrid();
+    this.callbacks.toast(`已应用整体序列：${overview.width} × ${overview.height}`, 'success');
   }
 
   private applyAiSequenceFrame(): void {
@@ -7118,30 +7243,20 @@ export class TextureView {
     this.transformScaleValue.textContent = `${scale}%`;
   }
 
-  private resetTransform(): void {
-    this.rotation = 0;
-    this.transformScale = 1;
-    this.flipH = false;
-    this.flipV = false;
-    this.applyTransform();
-    this.fit();
-    this.updateTransformInputs();
-  }
-
-  private applyImageTransform(): void {
-    if (!this.bitmap) {
-      this.callbacks.toast('请先打开一张贴图', 'info');
-      return;
-    }
-    const hasTransform = this.rotation !== 0 || this.transformScale !== 1 || this.flipH || this.flipV;
-    if (!hasTransform) {
-      this.callbacks.toast('当前没有可应用的旋转或缩放', 'info');
-      return;
-    }
-    const angle = THREE.MathUtils.degToRad(this.rotation);
+  private commitSliderTransform(): void {
+    if (this.restoringUndo || !this.bitmap) return;
+    const rotation = this.normalizeAngle(this.rotation);
     const scale = this.transformScale;
+    const flipH = this.flipH;
+    const flipV = this.flipV;
+    const hasTransform = rotation !== 0 || scale !== 1 || flipH || flipV;
+    if (!hasTransform) {
+      this.updateTransformInputs();
+      return;
+    }
     const sourceWidth = this.imageWidth;
     const sourceHeight = this.imageHeight;
+    const angle = THREE.MathUtils.degToRad(rotation);
     const cos = Math.abs(Math.cos(angle));
     const sin = Math.abs(Math.sin(angle));
     const scaledWidth = sourceWidth * scale;
@@ -7150,34 +7265,35 @@ export class TextureView {
     const outputHeight = Math.max(1, Math.round(scaledWidth * sin + scaledHeight * cos));
     if (outputWidth > 8192 || outputHeight > 8192) {
       this.callbacks.toast('变换后的尺寸超过 8192px，请降低缩放比例或先缩小图片', 'error');
+      this.updateTransformInputs();
       return;
     }
-    const snapshot = this.captureUndoSnapshot(true);
     const output = document.createElement('canvas');
     output.width = outputWidth;
     output.height = outputHeight;
     const context = output.getContext('2d', { willReadFrequently: true });
     if (!context) {
       this.callbacks.toast('无法创建变换画布', 'error');
+      this.updateTransformInputs();
       return;
     }
+    // Undo must return to the previous image with no preview transform left on it.
+    const snapshot = this.captureUndoSnapshot(true);
+    snapshot.rotation = 0;
+    snapshot.flipH = false;
+    snapshot.flipV = false;
+    snapshot.scale = 1;
     context.translate(outputWidth / 2, outputHeight / 2);
     context.rotate(angle);
-    context.scale(scale * (this.flipH ? -1 : 1), scale * (this.flipV ? -1 : 1));
+    context.scale(scale * (flipH ? -1 : 1), scale * (flipV ? -1 : 1));
     context.drawImage(this.bitmap as CanvasImageSource, -sourceWidth / 2, -sourceHeight / 2, sourceWidth, sourceHeight);
-    this.restoringUndo = true;
-    try {
-      this.resetTransform();
-    } finally {
-      this.restoringUndo = false;
-    }
     this.clearAllLivePreviews();
     this.setImage(output, outputWidth, outputHeight, `${this.currentBaseName()}_transform.png`, '', outputWidth * outputHeight * 4, {
       preservePath: true,
       skipNormalDetect: true,
       undoSnapshot: snapshot
     });
-    this.callbacks.toast(`已应用变换：${outputWidth} × ${outputHeight}`, 'success');
+    this.callbacks.toast(`已写入图片：${outputWidth} × ${outputHeight}，可 Ctrl+Z 撤回`, 'success');
   }
 
   private snapshot(): TransformState {
@@ -7206,23 +7322,23 @@ export class TextureView {
   }
 
   private rotate(delta: number): void {
-    if (!this.mesh) return;
+    if (!this.bitmap) return;
     this.rotation = this.normalizeAngle(this.rotation + delta);
     this.applyTransform();
-    this.fit();
     this.updateTransformInputs();
+    this.commitSliderTransform();
   }
 
   private flip(axis: 'h' | 'v'): void {
-    if (!this.mesh) return;
+    if (!this.bitmap) return;
     if (axis === 'h' && this.isNormalMap) {
       this.callbacks.toast('检测到法线贴图：水平翻转会改变法线左右方向，请确认用途', 'info');
     }
     if (axis === 'h') this.flipH = !this.flipH;
     else this.flipV = !this.flipV;
     this.applyTransform();
-    this.fit();
     this.updateTransformInputs();
+    this.commitSliderTransform();
   }
 
   private showTextureMenu(x: number, y: number): void {
@@ -7260,12 +7376,14 @@ export class TextureView {
     window.addEventListener('pointerdown', (event) => {
       if (!this.active || this.restoringUndo) return;
       if (!this.undoTargetInside(event.target)) return;
+      if (this.isTransformSlider(event.target)) return;
       this.beginUndoGesture();
     }, true);
     window.addEventListener('keydown', (event) => {
       if (!this.active || this.restoringUndo) return;
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (!this.undoTargetInside(event.target)) return;
+      if (this.isTransformSlider(event.target)) return;
       this.beginUndoGesture();
     }, true);
     const commit = (event?: Event): void => {
@@ -7299,9 +7417,19 @@ export class TextureView {
     return this.element.contains(target) || this.textureMenu.contains(target);
   }
 
+  private isTransformSlider(target: EventTarget | null): boolean {
+    if (!(target instanceof Element)) return false;
+    return Boolean(target.closest('#transform-angle, #transform-scale'));
+  }
+
   private undoControls(): Array<HTMLInputElement | HTMLSelectElement> {
     return Array.from(this.element.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select'))
-      .filter((control) => !control.closest('#gradient-popover') && control.id !== 'gradient-position');
+      .filter((control) =>
+        !control.closest('#gradient-popover') &&
+        control.id !== 'gradient-position' &&
+        control.id !== 'transform-angle' &&
+        control.id !== 'transform-scale'
+      );
   }
 
   private captureUndoSnapshot(includeImage = false): TextureUndoSnapshot {
@@ -7344,6 +7472,7 @@ export class TextureView {
       penSelected: this.penSelected,
       penVisible: this.penVisible,
       aiSeqSelected: [...this.aiSeqSelected].sort((left, right) => left - right),
+      aiSeqFrameRotations: [...this.aiSeqFrameRotations.entries()],
       rotation: this.rotation,
       flipH: this.flipH,
       flipV: this.flipV,
@@ -7466,6 +7595,8 @@ export class TextureView {
       this.renderPathGradient();
 
       this.aiSeqSelected = new Set(snapshot.aiSeqSelected);
+      this.aiSeqFrameRotations = new Map(snapshot.aiSeqFrameRotations ?? []);
+      this.aiSeqPreviewRotation = null;
       this.aiSeqFrameIndex = 0;
       this.renderAiSequenceGrid();
 
@@ -8150,21 +8281,45 @@ export class TextureView {
     return `${this.imageWidth} × ${this.imageHeight} · ${formatBytes(this.fileSize)}`;
   }
 
-  activate(): void {
-    this.active = true;
-    this.resize();
+  private renderLoopAllowed(): boolean {
+    return this.active && !document.hidden && document.hasFocus();
+  }
+
+  private startRenderLoop(): void {
+    if (!this.renderLoopAllowed()) return;
+    cancelAnimationFrame(this.raf);
     const loop = () => {
-      if (!this.active) return;
+      if (!this.renderLoopAllowed()) return;
       this.renderer.render(this.scene, this.camera);
       this.raf = requestAnimationFrame(loop);
     };
-    cancelAnimationFrame(this.raf);
     this.raf = requestAnimationFrame(loop);
+  }
+
+  private stopRenderLoop(): void {
+    cancelAnimationFrame(this.raf);
+    this.raf = 0;
+  }
+
+  private pauseRenderLoop(): void {
+    if (!this.active) return;
+    this.stopRenderLoop();
+    this.stopAiSequence();
+  }
+
+  private resumeRenderLoop(): void {
+    if (this.active) this.startRenderLoop();
+  }
+
+  activate(): void {
+    this.active = true;
+    this.resize();
+    this.startRenderLoop();
   }
 
   deactivate(): void {
     this.active = false;
-    cancelAnimationFrame(this.raf);
+    this.stopRenderLoop();
     this.stopAiSequence();
   }
 }

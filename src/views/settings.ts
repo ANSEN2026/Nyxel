@@ -411,6 +411,10 @@ export class SettingsView {
       this.audioStatus.textContent = '标题栏音乐波动已关闭，不会捕获系统音频。';
       return;
     }
+    if (document.hidden || !document.hasFocus()) {
+      this.audioStatus.textContent = '窗口在后台，系统音频监听已暂停。';
+      return;
+    }
     const state = audioMonitor.getState();
     if (state.error) {
       this.audioStatus.textContent = `系统音频监听失败：${state.error}`;

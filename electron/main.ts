@@ -487,6 +487,7 @@ function createWindow(): void {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
+      backgroundThrottling: true,
       autoplayPolicy: 'no-user-gesture-required'
     }
   });
@@ -3298,6 +3299,25 @@ let videoProgress: VideoProgress | null = null;
 let videoProcess: ChildProcess | null = null;
 let videoCancelled = false;
 
+const RIFE_RELEASE_URL = 'https://github.com/nihui/rife-ncnn-vulkan/releases/download/20221029/rife-ncnn-vulkan-20221029-windows.zip';
+const RIFE_DOWNLOAD_URLS = process.env.NYXEL_RIFE_URL
+  ? [process.env.NYXEL_RIFE_URL]
+  : [
+    RIFE_RELEASE_URL,
+    `https://ghproxy.net/${RIFE_RELEASE_URL}`,
+    `https://gh-proxy.com/${RIFE_RELEASE_URL}`
+  ];
+const RIFE_MODEL_NAME = 'rife-v4.6';
+const RIFE_MAX_SECONDS = 300;
+const RIFE_MAX_HEIGHT = 1080;
+const RIFE_MAX_FRAMES = 9000;
+
+let rifeDownloading = false;
+let rifeProgress: RifeProgress | null = null;
+let rifeProcess: ChildProcess | null = null;
+let rifeCancelled = false;
+let interpolateFfmpeg: ChildProcess | null = null;
+
 interface VideoInfo {
   path: string;
   name: string;
@@ -3337,6 +3357,51 @@ interface VideoCompressOptions {
   resolution: 'source' | '1080' | '720' | '480';
   fps: 'source' | '60' | '30' | '24';
   audio: 'aac192' | 'aac128' | 'aac96' | 'aac64' | 'copy' | 'none';
+}
+
+interface AudioExportOptions {
+  inputPath: string;
+  start: number;
+  end: number;
+  volumeDb: number;
+  lowDb: number;
+  midDb: number;
+  highDb: number;
+  bitrate: number;
+}
+
+interface RifeProgress {
+  phase: 'download' | 'extract' | 'frames' | 'interpolate' | 'encode' | 'done' | 'error';
+  percent: number;
+  message?: string;
+  currentTime?: number;
+  duration?: number;
+}
+
+interface RifeStatus {
+  available: boolean;
+  dir: string;
+  downloading: boolean;
+  progress?: RifeProgress;
+}
+
+interface RifeDownloadResult {
+  ok: boolean;
+  error?: string;
+  status: RifeStatus;
+}
+
+interface VideoInterpolateOptions {
+  input: string;
+  outputDir: string;
+}
+
+interface VideoInterpolateResult {
+  ok: boolean;
+  output?: string;
+  size?: number;
+  error?: string;
+  cancelled?: boolean;
 }
 
 interface VideoProbeJson {
@@ -3380,6 +3445,65 @@ function sendVideoProgress(progress: VideoProgress): void {
   videoProgress = progress;
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('video:progress', progress);
+  }
+}
+
+function rifeRuntimeDir(): string {
+  const override = process.env.NYXEL_RIFE_DIR;
+  return override ? path.resolve(override) : path.join(app.getPath('userData'), 'runtime', 'rife');
+}
+
+function rifeExePath(): string {
+  return path.join(rifeRuntimeDir(), 'rife-ncnn-vulkan.exe');
+}
+
+function rifeModelDir(): string {
+  return path.join(rifeRuntimeDir(), RIFE_MODEL_NAME);
+}
+
+function rifeModelReady(): boolean {
+  try {
+    return fs.readdirSync(rifeModelDir()).some((name) => name.toLowerCase().endsWith('.param'));
+  } catch {
+    return false;
+  }
+}
+
+function rifeStatus(): RifeStatus {
+  return {
+    available: fs.existsSync(rifeExePath()) && rifeModelReady(),
+    dir: rifeRuntimeDir(),
+    downloading: rifeDownloading,
+    progress: rifeProgress ?? undefined
+  };
+}
+
+function sendRifeProgress(progress: RifeProgress): void {
+  rifeProgress = progress;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('video:rifeProgress', progress);
+  }
+}
+
+function killRifeProcess(): void {
+  const child = rifeProcess;
+  rifeProcess = null;
+  if (!child) return;
+  try {
+    child.kill();
+  } catch {
+    // Process already closed.
+  }
+}
+
+function killInterpolateFfmpeg(): void {
+  const child = interpolateFfmpeg;
+  interpolateFfmpeg = null;
+  if (!child) return;
+  try {
+    child.kill();
+  } catch {
+    // Process already closed.
   }
 }
 
@@ -3460,6 +3584,98 @@ async function downloadFfmpegRuntime(): Promise<{ ok: boolean; error?: string; s
   }
 }
 
+async function downloadRifeRuntime(): Promise<RifeDownloadResult> {
+  if (rifeStatus().available) return { ok: true, status: rifeStatus() };
+  if (rifeDownloading) return { ok: false, error: 'RIFE 正在下载中', status: rifeStatus() };
+
+  rifeDownloading = true;
+  const runtime = rifeRuntimeDir();
+  const staging = `${runtime}-staging`;
+  const zipPath = path.join(os.tmpdir(), `nyxel-rife-${process.pid}.zip`);
+
+  try {
+    await fs.promises.mkdir(runtime, { recursive: true });
+    sendRifeProgress({ phase: 'download', percent: 0, message: '连接 RIFE 下载服务器…' });
+    const sourceZip = process.env.NYXEL_RIFE_SOURCE_ZIP;
+    if (sourceZip && fs.existsSync(sourceZip)) {
+      await fs.promises.copyFile(sourceZip, zipPath);
+      sendRifeProgress({ phase: 'download', percent: 78, message: '使用本地 RIFE 压缩包' });
+    } else {
+      await downloadFileAccelerated({
+        urls: RIFE_DOWNLOAD_URLS,
+        targetPath: zipPath,
+        threads: 32,
+        onProgress: (received, total) => {
+          const percent = total ? Math.min(78, (received / total) * 78) : 0;
+          sendRifeProgress({
+            phase: 'download',
+            percent,
+            message: total
+              ? `下载 RIFE ${(received / 1048576).toFixed(1)} / ${(total / 1048576).toFixed(1)} MB`
+              : `下载 RIFE ${(received / 1048576).toFixed(1)} MB`
+          });
+        }
+      });
+    }
+
+    sendRifeProgress({ phase: 'extract', percent: 82, message: '解压 RIFE 运行时…' });
+    const zip = await fs.promises.readFile(zipPath);
+    const modelToken = `/${RIFE_MODEL_NAME.toLowerCase()}/`;
+    const entries = unzipSync(new Uint8Array(zip), {
+      filter: (file) => {
+        const name = file.name.replace(/\\/g, '/').toLowerCase();
+        return (
+          /(^|\/)rife-ncnn-vulkan\.exe$/i.test(name) ||
+          /\.dll$/i.test(name) ||
+          name.includes(modelToken) ||
+          name.startsWith(modelToken.slice(1)) ||
+          /(^|\/)(license|readme)/i.test(name)
+        );
+      }
+    });
+    const exeEntry = Object.keys(entries).find((name) => /rife-ncnn-vulkan\.exe$/i.test(name));
+    if (!exeEntry) throw new Error('压缩包中未找到 rife-ncnn-vulkan.exe');
+    const prefix = exeEntry.slice(0, exeEntry.toLowerCase().lastIndexOf('rife-ncnn-vulkan.exe'));
+
+    await fs.promises.rm(staging, { recursive: true, force: true });
+    await fs.promises.mkdir(staging, { recursive: true });
+    const stagingRoot = path.resolve(staging);
+    for (const [name, data] of Object.entries(entries)) {
+      if (!name.startsWith(prefix)) continue;
+      if (name.endsWith('/')) continue;
+      const relative = name.slice(prefix.length);
+      if (!relative) continue;
+      const target = path.resolve(staging, relative);
+      if (target !== stagingRoot && !target.startsWith(stagingRoot + path.sep)) continue;
+      await fs.promises.mkdir(path.dirname(target), { recursive: true });
+      await fs.promises.writeFile(target, data);
+    }
+
+    const modelDir = path.join(staging, RIFE_MODEL_NAME);
+    if (!fs.existsSync(path.join(staging, 'rife-ncnn-vulkan.exe'))) {
+      throw new Error('解压后未找到 rife-ncnn-vulkan.exe');
+    }
+    if (!fs.existsSync(modelDir) || !fs.readdirSync(modelDir).some((file) => file.toLowerCase().endsWith('.param'))) {
+      throw new Error(`解压后未找到模型 ${RIFE_MODEL_NAME}`);
+    }
+
+    await fs.promises.rm(runtime, { recursive: true, force: true });
+    await fs.promises.rename(staging, runtime);
+    rifeDownloading = false;
+    sendRifeProgress({ phase: 'done', percent: 100, message: 'RIFE 运行时已就绪' });
+    return { ok: true, status: rifeStatus() };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    rifeDownloading = false;
+    sendRifeProgress({ phase: 'error', percent: 0, message });
+    await fs.promises.rm(staging, { recursive: true, force: true }).catch(() => undefined);
+    return { ok: false, error: message, status: rifeStatus() };
+  } finally {
+    rifeDownloading = false;
+    await fs.promises.rm(zipPath, { force: true }).catch(() => undefined);
+  }
+}
+
 async function probeVideo(filePath: string): Promise<{ ok: boolean; info?: VideoInfo; error?: string }> {
   if (!videoStatus().available) return { ok: false, error: '请先下载 ffmpeg 运行时' };
   try {
@@ -3509,6 +3725,7 @@ async function probeVideo(filePath: string): Promise<{ ok: boolean; info?: Video
 
 async function compressVideo(options: VideoCompressOptions): Promise<{ ok: boolean; output?: string; size?: number; error?: string; cancelled?: boolean }> {
   if (videoProcess) return { ok: false, error: '已有压缩任务正在运行' };
+  if (rifeProcess || interpolateFfmpeg) return { ok: false, error: '已有补帧任务正在运行' };
   if (!videoStatus().available) return { ok: false, error: '请先下载 ffmpeg 运行时' };
   const input = path.resolve(String(options.input ?? ''));
   try {
@@ -3654,6 +3871,293 @@ async function compressVideo(options: VideoCompressOptions): Promise<{ ok: boole
       }
     });
   });
+}
+
+function runInterpolateFfmpeg(
+  args: string[],
+  duration: number,
+  onPercent: (percent: number, currentTime: number) => void
+): Promise<{ ok: boolean; error?: string; cancelled?: boolean }> {
+  return new Promise((resolve) => {
+    const child = spawn(ffmpegExePath(), args, { windowsHide: true });
+    interpolateFfmpeg = child;
+    let stdoutBuffer = '';
+    let stderr = '';
+    let currentTime = 0;
+    let settled = false;
+
+    const finish = (result: { ok: boolean; error?: string; cancelled?: boolean }): void => {
+      if (settled) return;
+      settled = true;
+      if (interpolateFfmpeg === child) interpolateFfmpeg = null;
+      resolve(result);
+    };
+
+    child.stdout.on('data', (chunk) => {
+      stdoutBuffer += chunk.toString();
+      const lines = stdoutBuffer.split(/\r?\n/);
+      stdoutBuffer = lines.pop() ?? '';
+      for (const line of lines) {
+        const split = line.indexOf('=');
+        if (split < 0) continue;
+        const key = line.slice(0, split);
+        const value = line.slice(split + 1);
+        if (key === 'out_time_us' || key === 'out_time_ms') {
+          currentTime = Number(value) / 1_000_000;
+        } else if (key === 'out_time') {
+          currentTime = parseTimeToSeconds(value);
+        }
+      }
+      const percent = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
+      onPercent(percent, currentTime);
+    });
+
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk.toString();
+      if (stderr.length > 6000) stderr = stderr.slice(-6000);
+    });
+
+    child.on('error', (error) => {
+      finish({ ok: false, error: error.message });
+    });
+
+    child.on('close', (code) => {
+      if (rifeCancelled) {
+        finish({ ok: false, cancelled: true, error: '已取消' });
+        return;
+      }
+      if (code !== 0) {
+        finish({ ok: false, error: stderr.trim() || `ffmpeg 退出码 ${code}` });
+        return;
+      }
+      finish({ ok: true });
+    });
+  });
+}
+
+function runRifeTask(
+  inputDir: string,
+  outputDir: string,
+  expectedFrames: number
+): Promise<{ ok: boolean; error?: string; cancelled?: boolean }> {
+  return new Promise((resolve) => {
+    const child = spawn(
+      rifeExePath(),
+      ['-i', inputDir, '-o', outputDir, '-n', String(expectedFrames), '-m', rifeModelDir(), '-f', '%08d.jpg', '-j', '2:4:2'],
+      { cwd: rifeRuntimeDir(), windowsHide: true }
+    );
+    rifeProcess = child;
+    let stderr = '';
+    let settled = false;
+    const timer = setInterval(() => {
+      void (async () => {
+        try {
+          const count = (await fs.promises.readdir(outputDir)).filter((name) => /\.jpg$/i.test(name)).length;
+          const percent = 18 + Math.min(60, expectedFrames > 0 ? (count / expectedFrames) * 60 : 0);
+          sendRifeProgress({
+            phase: 'interpolate',
+            percent,
+            message: `AI 补帧 ${count} / ${expectedFrames} 帧`
+          });
+        } catch {
+          // Output directory may not exist yet.
+        }
+      })();
+    }, 900);
+
+    const finish = (result: { ok: boolean; error?: string; cancelled?: boolean }): void => {
+      if (settled) return;
+      settled = true;
+      clearInterval(timer);
+      if (rifeProcess === child) rifeProcess = null;
+      resolve(result);
+    };
+
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk.toString();
+      if (stderr.length > 6000) stderr = stderr.slice(-6000);
+    });
+    child.stdout.on('data', (chunk) => {
+      stderr += chunk.toString();
+      if (stderr.length > 6000) stderr = stderr.slice(-6000);
+    });
+
+    child.on('error', (error) => {
+      finish({ ok: false, error: error.message });
+    });
+
+    child.on('close', (code) => {
+      if (rifeCancelled) {
+        finish({ ok: false, cancelled: true, error: '已取消' });
+        return;
+      }
+      if (code !== 0) {
+        finish({ ok: false, error: stderr.trim() || `RIFE 退出码 ${code}` });
+        return;
+      }
+      finish({ ok: true });
+    });
+  });
+}
+
+async function interpolateVideo(options: VideoInterpolateOptions): Promise<VideoInterpolateResult> {
+  if (videoProcess) return { ok: false, error: '已有视频压缩任务正在运行' };
+  if (rifeProcess || interpolateFfmpeg) return { ok: false, error: '已有补帧任务正在运行' };
+  if (!videoStatus().available) return { ok: false, error: '请先下载 ffmpeg 运行时' };
+  if (!rifeStatus().available) return { ok: false, error: '请先下载 RIFE 补帧运行时' };
+
+  const input = path.resolve(String(options.input ?? ''));
+  try {
+    const stat = await fs.promises.stat(input);
+    if (!stat.isFile()) return { ok: false, error: '输入文件不存在' };
+  } catch {
+    return { ok: false, error: '输入文件不存在' };
+  }
+
+  const probe = await probeVideo(input);
+  if (!probe.ok || !probe.info) return { ok: false, error: probe.error ?? '无法读取视频信息' };
+  const info = probe.info;
+  if (info.height > RIFE_MAX_HEIGHT) {
+    return { ok: false, error: `AI 补帧限制最高 1080p，当前为 ${info.height}p；请先用视频压缩降到 1080p` };
+  }
+  if (info.duration > RIFE_MAX_SECONDS + 0.01) {
+    return { ok: false, error: `AI 补帧限制最长 ${Math.round(RIFE_MAX_SECONDS / 60)} 分钟；请先裁剪视频` };
+  }
+  const fps = info.fps > 0 ? info.fps : 30;
+  const estimatedInputFrames = Math.max(1, Math.round(info.duration * fps));
+  if (estimatedInputFrames > RIFE_MAX_FRAMES) {
+    return { ok: false, error: `输入帧数约 ${estimatedInputFrames}，超过 ${RIFE_MAX_FRAMES} 帧限制；请缩短视频或降低帧率` };
+  }
+
+  const outputDir = path.resolve(options.outputDir || path.join(app.getPath('documents'), 'Nyxel', 'Videos'));
+  await fs.promises.mkdir(outputDir, { recursive: true });
+  const baseName = path.basename(input, path.extname(input));
+  const targetFps = fps * 2;
+  const output = await uniqueFilePath(outputDir, `${baseName}_${Math.round(targetFps)}fps.mp4`);
+  const tempRoot = path.join(os.tmpdir(), `nyxel-rife-${process.pid}-${Date.now()}`);
+  const inputFrames = path.join(tempRoot, 'input');
+  const outputFrames = path.join(tempRoot, 'output');
+
+  rifeCancelled = false;
+  try {
+    await fs.promises.mkdir(inputFrames, { recursive: true });
+    await fs.promises.mkdir(outputFrames, { recursive: true });
+    const bytesPerFrame = Math.max(150 * 1024, info.width * info.height * 0.2);
+    const estimatedBytes = estimatedInputFrames * 3 * bytesPerFrame;
+    try {
+      const statfs = await fs.promises.statfs(tempRoot);
+      const freeBytes = Number(statfs.bavail) * Number(statfs.bsize);
+      if (Number.isFinite(freeBytes) && freeBytes < estimatedBytes * 1.15) {
+        return {
+          ok: false,
+          error: `临时帧预计需要 ${(estimatedBytes / 1073741824).toFixed(1)} GB，当前磁盘空间不足；请缩短视频或清理磁盘`
+        };
+      }
+    } catch {
+      // Free-space probing is best-effort.
+    }
+
+    sendRifeProgress({ phase: 'frames', percent: 0, message: '正在拆分视频帧…' });
+    const extract = await runInterpolateFfmpeg(
+      [
+        '-hide_banner', '-y',
+        '-i', input,
+        '-map', '0:v:0',
+        '-fps_mode', 'passthrough',
+        '-q:v', '2',
+        '-progress', 'pipe:1',
+        '-nostats',
+        '-loglevel', 'error',
+        path.join(inputFrames, '%08d.jpg')
+      ],
+      info.duration,
+      (percent, currentTime) => {
+        sendRifeProgress({
+          phase: 'frames',
+          percent: Math.min(18, percent * 0.18),
+          message: `拆分视频帧 ${Math.round(percent)}%`,
+          currentTime,
+          duration: info.duration
+        });
+      }
+    );
+    if (extract.cancelled || rifeCancelled) return { ok: false, cancelled: true, error: '已取消' };
+    if (!extract.ok) {
+      sendRifeProgress({ phase: 'error', percent: 0, message: extract.error ?? '拆分视频帧失败' });
+      return { ok: false, error: extract.error ?? '拆分视频帧失败' };
+    }
+
+    const inputFrameCount = (await fs.promises.readdir(inputFrames)).filter((name) => /\.jpg$/i.test(name)).length;
+    if (inputFrameCount === 0) throw new Error('没有拆出任何视频帧');
+    const expectedFrames = inputFrameCount * 2;
+    sendRifeProgress({ phase: 'interpolate', percent: 18, message: 'RIFE 正在补帧…' });
+    const rife = await runRifeTask(inputFrames, outputFrames, expectedFrames);
+    if (rife.cancelled || rifeCancelled) return { ok: false, cancelled: true, error: '已取消' };
+    if (!rife.ok) {
+      sendRifeProgress({ phase: 'error', percent: 0, message: rife.error ?? 'RIFE 补帧失败' });
+      return { ok: false, error: rife.error ?? 'RIFE 补帧失败' };
+    }
+
+    const outputNames = (await fs.promises.readdir(outputFrames)).filter((name) => /\.jpg$/i.test(name)).sort();
+    if (outputNames.length === 0) throw new Error('RIFE 没有输出任何帧');
+    const firstNumber = Number((outputNames[0].match(/(\d+)/) ?? [])[1] ?? 1) || 1;
+    sendRifeProgress({ phase: 'encode', percent: 80, message: '正在编码补帧视频…' });
+    const encode = await runInterpolateFfmpeg(
+      [
+        '-hide_banner', '-y',
+        '-framerate', targetFps.toFixed(3),
+        '-start_number', String(firstNumber),
+        '-i', path.join(outputFrames, '%08d.jpg'),
+        '-i', input,
+        '-map', '0:v:0',
+        '-map', '1:a?',
+        '-c:v', 'libx264',
+        '-preset', 'medium',
+        '-crf', '18',
+        '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac',
+        '-b:a', '192k',
+        '-movflags', '+faststart',
+        '-shortest',
+        '-progress', 'pipe:1',
+        '-nostats',
+        '-loglevel', 'error',
+        output
+      ],
+      info.duration,
+      (percent, currentTime) => {
+        sendRifeProgress({
+          phase: 'encode',
+          percent: 80 + percent * 0.19,
+          message: `编码补帧视频 ${Math.round(percent)}%`,
+          currentTime,
+          duration: info.duration
+        });
+      }
+    );
+    if (encode.cancelled || rifeCancelled) {
+      await fs.promises.rm(output, { force: true }).catch(() => undefined);
+      return { ok: false, cancelled: true, error: '已取消' };
+    }
+    if (!encode.ok) {
+      await fs.promises.rm(output, { force: true }).catch(() => undefined);
+      sendRifeProgress({ phase: 'error', percent: 0, message: encode.error ?? '编码补帧视频失败' });
+      return { ok: false, error: encode.error ?? '编码补帧视频失败' };
+    }
+
+    const outputStat = await fs.promises.stat(output);
+    sendRifeProgress({ phase: 'done', percent: 100, message: 'AI 补帧完成' });
+    return { ok: true, output, size: outputStat.size };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    sendRifeProgress({ phase: 'error', percent: 0, message });
+    return { ok: false, error: message };
+  } finally {
+    rifeCancelled = false;
+    killRifeProcess();
+    killInterpolateFfmpeg();
+    await fs.promises.rm(tempRoot, { recursive: true, force: true }).catch(() => undefined);
+  }
 }
 
 async function findFile(root: string, fileName: string): Promise<string | null> {
@@ -4059,7 +4563,7 @@ const downloadAgentOptions = {
   pipelining: 1,
   keepAliveTimeout: 30_000,
   headersTimeout: 60_000,
-  bodyTimeout: 0,
+  bodyTimeout: 180_000,
   connectTimeout: 20_000
 };
 const proxyConfigured = Boolean(
@@ -4776,6 +5280,20 @@ function registerIpc(): void {
     return result.canceled ? null : result.filePaths[0];
   });
 
+  ipcMain.handle('dialog:openAudio', async () => {
+    if (!mainWindow) return null;
+    const result = await dialog.showOpenDialog(mainWindow, {
+      properties: ['openFile'],
+      filters: [
+        {
+          name: '音频文件',
+          extensions: ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac', 'opus']
+        }
+      ]
+    });
+    return result.canceled ? null : result.filePaths[0];
+  });
+
   ipcMain.handle('dialog:openDirectory', async () => {
     if (!mainWindow) return null;
     const result = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory', 'createDirectory'] });
@@ -4901,12 +5419,31 @@ function registerIpc(): void {
     return result.filePath;
   });
 
-  ipcMain.handle('file:savePng', async (_event, data: Uint8Array, suggestedName: string) => {
+  ipcMain.handle('file:savePng', async (_event, data: Uint8Array, suggestedName: string, sourceDirectory?: string) => {
     if (!mainWindow) return null;
     const settings = loadSettings();
-    await fs.promises.mkdir(settings.exportDir, { recursive: true });
+    let saveDirectory = settings.exportDir;
+    if (typeof sourceDirectory === 'string' && sourceDirectory.trim()) {
+      try {
+        const stat = await fs.promises.stat(sourceDirectory);
+        if (stat.isDirectory()) saveDirectory = sourceDirectory;
+      } catch {
+        // Source folder no longer exists; fall back to the configured export folder.
+      }
+    }
+    await fs.promises.mkdir(saveDirectory, { recursive: true });
+    const testTarget = process.env.NYXEL_TEST_PNG_SAVE;
+    if (testTarget) {
+      await fs.promises.writeFile(testTarget, JSON.stringify({
+        sourceDirectory: sourceDirectory ?? null,
+        saveDirectory,
+        defaultPath: path.join(saveDirectory, suggestedName || 'texture.png')
+      }));
+      await fs.promises.writeFile(testTarget.replace(/\.json$/i, '') + '.png', Buffer.from(data));
+      return null;
+    }
     const result = await dialog.showSaveDialog(mainWindow, {
-      defaultPath: path.join(settings.exportDir, suggestedName || 'texture.png'),
+      defaultPath: path.join(saveDirectory, suggestedName || 'texture.png'),
       filters: [{ name: 'PNG Image', extensions: ['png'] }]
     });
     if (result.canceled || !result.filePath) return null;
@@ -5012,6 +5549,107 @@ function registerIpc(): void {
   ipcMain.handle('video:download', async () => downloadFfmpegRuntime());
   ipcMain.handle('video:probe', async (_event, filePath: string) => probeVideo(filePath));
   ipcMain.handle('video:compress', async (_event, options: VideoCompressOptions) => compressVideo(options));
+  ipcMain.handle('video:rifeStatus', () => rifeStatus());
+  ipcMain.handle('video:downloadRife', async () => downloadRifeRuntime());
+  ipcMain.handle('video:interpolate', async (_event, options: VideoInterpolateOptions) => interpolateVideo(options));
+  ipcMain.handle('video:cancelInterpolate', () => {
+    if (!rifeProcess && !interpolateFfmpeg) return false;
+    rifeCancelled = true;
+    killRifeProcess();
+    killInterpolateFfmpeg();
+    return true;
+  });
+  ipcMain.handle('audio:exportMp3', async (_event, options: AudioExportOptions) => {
+    if (!mainWindow) return { ok: false, error: '窗口不可用' };
+    if (!videoStatus().available) return { ok: false, error: '请先下载 ffmpeg 运行时' };
+    const inputPath = path.resolve(String(options.inputPath ?? ''));
+    try {
+      const stat = await fs.promises.stat(inputPath);
+      if (!stat.isFile()) throw new Error('not a file');
+    } catch {
+      return { ok: false, error: '找不到源音频文件' };
+    }
+    const start = Math.max(0, Number(options.start) || 0);
+    const end = Number(options.end) || 0;
+    if (!(end > start + 0.01)) return { ok: false, error: '裁剪区间无效' };
+    const volumeDb = Math.max(-60, Math.min(24, Number(options.volumeDb) || 0));
+    const lowDb = Math.max(-12, Math.min(12, Number(options.lowDb) || 0));
+    const midDb = Math.max(-12, Math.min(12, Number(options.midDb) || 0));
+    const highDb = Math.max(-12, Math.min(12, Number(options.highDb) || 0));
+    const bitrate = Math.max(64, Math.min(320, Math.round(Number(options.bitrate) || 192)));
+    const filters: string[] = [];
+    if (Math.abs(volumeDb) > 0.01) filters.push(`volume=${volumeDb.toFixed(2)}dB`);
+    if (Math.abs(lowDb) > 0.01) filters.push(`bass=g=${lowDb.toFixed(2)}:f=200`);
+    if (Math.abs(midDb) > 0.01) filters.push(`equalizer=f=1000:t=q:w=1:g=${midDb.toFixed(2)}`);
+    if (Math.abs(highDb) > 0.01) filters.push(`treble=g=${highDb.toFixed(2)}:f=4000`);
+
+    const defaultName = `${path.basename(inputPath, path.extname(inputPath))}.mp3`;
+    let outputPath = process.env.NYXEL_TEST_AUDIO_SAVE || '';
+    if (!outputPath) {
+      const result = await dialog.showSaveDialog(mainWindow, {
+        defaultPath: path.join(path.dirname(inputPath), defaultName),
+        filters: [{ name: 'MP3 Audio', extensions: ['mp3'] }]
+      });
+      if (result.canceled || !result.filePath) return { ok: false, cancelled: true };
+      outputPath = result.filePath;
+    }
+    if (!outputPath.toLowerCase().endsWith('.mp3')) outputPath = `${outputPath}.mp3`;
+    outputPath = path.resolve(outputPath);
+    await fs.promises.mkdir(path.dirname(outputPath), { recursive: true });
+
+    const sameAsInput = outputPath.toLowerCase() === inputPath.toLowerCase();
+    const targetPath = sameAsInput ? `${outputPath}.tmp-${process.pid}.mp3` : outputPath;
+    const args = [
+      '-hide_banner',
+      '-nostdin',
+      '-y',
+      '-ss',
+      start.toFixed(3),
+      '-i',
+      inputPath,
+      '-t',
+      (end - start).toFixed(3),
+      '-map',
+      '0:a:0',
+      ...(filters.length ? ['-af', filters.join(',')] : []),
+      '-c:a',
+      'libmp3lame',
+      '-b:a',
+      `${bitrate}k`,
+      targetPath
+    ];
+    return await new Promise<{ ok: boolean; path?: string; error?: string }>((resolve) => {
+      let stderr = '';
+      const child = spawn(ffmpegExePath(), args, { windowsHide: true });
+      child.stderr?.on('data', (chunk: Buffer) => {
+        stderr += chunk.toString();
+        if (stderr.length > 20000) stderr = stderr.slice(-20000);
+      });
+      child.on('error', (error) => {
+        resolve({ ok: false, error: `无法启动 ffmpeg：${error.message}` });
+      });
+      child.on('close', (code) => {
+        void (async () => {
+          if (code !== 0) {
+            if (sameAsInput) await fs.promises.unlink(targetPath).catch(() => undefined);
+            const detail = stderr.trim().split('\n').slice(-3).join(' ').trim();
+            resolve({ ok: false, error: detail || `ffmpeg 退出码 ${code}` });
+            return;
+          }
+          try {
+            if (sameAsInput) {
+              await fs.promises.copyFile(targetPath, outputPath);
+              await fs.promises.unlink(targetPath);
+            }
+            resolve({ ok: true, path: outputPath });
+          } catch (error) {
+            if (sameAsInput) await fs.promises.unlink(targetPath).catch(() => undefined);
+            resolve({ ok: false, error: error instanceof Error ? error.message : String(error) });
+          }
+        })();
+      });
+    });
+  });
   ipcMain.handle('video:cancel', () => {
     if (!videoProcess) return false;
     videoCancelled = true;

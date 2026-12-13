@@ -1,4 +1,4 @@
-export type ViewName = 'home' | 'texture' | 'model' | 'color' | 'gallery' | 'textures' | 'models' | 'video' | 'videos' | 'draw' | 'download' | 'notes';
+export type ViewName = 'home' | 'texture' | 'model' | 'color' | 'gallery' | 'textures' | 'models' | 'video' | 'videos' | 'draw' | 'download' | 'notes' | 'audio';
 export type Theme = 'dark' | 'light' | 'system';
 export type UpdateChannel = 'stable' | 'beta';
 
@@ -104,6 +104,42 @@ export interface VideoProgress {
   duration?: number;
 }
 
+export type RifePhase = 'download' | 'extract' | 'frames' | 'interpolate' | 'encode' | 'done' | 'error';
+
+export interface RifeProgress {
+  phase: RifePhase;
+  percent: number;
+  message?: string;
+  currentTime?: number;
+  duration?: number;
+}
+
+export interface RifeStatus {
+  available: boolean;
+  dir: string;
+  downloading: boolean;
+  progress?: RifeProgress;
+}
+
+export interface RifeDownloadResult {
+  ok: boolean;
+  error?: string;
+  status: RifeStatus;
+}
+
+export interface VideoInterpolateOptions {
+  input: string;
+  outputDir: string;
+}
+
+export interface VideoInterpolateResult {
+  ok: boolean;
+  output?: string;
+  size?: number;
+  error?: string;
+  cancelled?: boolean;
+}
+
 export interface VideoStatus {
   available: boolean;
   dir: string;
@@ -116,6 +152,24 @@ export interface VideoDownloadResult {
   ok: boolean;
   error?: string;
   status: VideoStatus;
+}
+
+export interface AudioExportOptions {
+  inputPath: string;
+  start: number;
+  end: number;
+  volumeDb: number;
+  lowDb: number;
+  midDb: number;
+  highDb: number;
+  bitrate: number;
+}
+
+export interface AudioExportResult {
+  ok: boolean;
+  path?: string;
+  error?: string;
+  cancelled?: boolean;
 }
 
 export interface VideoProbeResult {
@@ -326,13 +380,14 @@ export interface NyxelApi {
     openImage: () => Promise<string | null>;
     openModel: () => Promise<string | null>;
     openVideo: () => Promise<string | null>;
+    openAudio: () => Promise<string | null>;
     openDirectory: () => Promise<string | null>;
     openExecutable: () => Promise<string | null>;
   };
   file: {
     read: (filePath: string) => Promise<Uint8Array>;
     openProject: (filePath?: string) => Promise<{ path: string; data: Uint8Array } | null>;
-    savePng: (data: Uint8Array, suggestedName: string) => Promise<string | null>;
+    savePng: (data: Uint8Array, suggestedName: string, sourceDirectory?: string) => Promise<string | null>;
     saveText: (text: string, suggestedName: string) => Promise<string | null>;
     saveBinary: (data: Uint8Array, suggestedName: string) => Promise<string | null>;
     saveProject: (data: Uint8Array, suggestedName: string) => Promise<string | null>;
@@ -361,6 +416,10 @@ export interface NyxelApi {
   update: {
     check: () => Promise<UpdateCheckResult>;
   };
+  audio: {
+    source: () => Promise<{ id: string; name: string } | null>;
+    exportMp3: (options: AudioExportOptions) => Promise<AudioExportResult>;
+  };
   video: {
     status: () => Promise<VideoStatus>;
     download: () => Promise<VideoDownloadResult>;
@@ -368,6 +427,11 @@ export interface NyxelApi {
     compress: (options: VideoCompressOptions) => Promise<VideoCompressResult>;
     cancel: () => Promise<boolean>;
     onProgress: (callback: (progress: VideoProgress) => void) => () => void;
+    rifeStatus: () => Promise<RifeStatus>;
+    downloadRife: () => Promise<RifeDownloadResult>;
+    interpolate: (options: VideoInterpolateOptions) => Promise<VideoInterpolateResult>;
+    cancelInterpolate: () => Promise<boolean>;
+    onRifeProgress: (callback: (progress: RifeProgress) => void) => () => void;
   };
   download: {
     defaultDir: () => Promise<string>;
@@ -437,9 +501,6 @@ export interface NyxelApi {
     save: (notePath: string, updates: { text?: string; textHtml?: string; drawing?: string; image?: string; imageRect?: VideoNoteImageRect; canvasWidth?: number; canvasHeight?: number }) => Promise<{ ok: boolean; note?: VideoNoteDocument; path?: string; error?: string }>;
     delete: (notePath: string) => Promise<{ ok: boolean; error?: string }>;
     openDir: () => Promise<{ ok: boolean; dir: string; error?: string }>;
-  };
-  audio: {
-    source: () => Promise<{ id: string; name: string } | null>;
   };
 }
 

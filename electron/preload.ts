@@ -27,13 +27,15 @@ contextBridge.exposeInMainWorld('nyxel', {
     openImage: () => ipcRenderer.invoke('dialog:openImage'),
     openModel: () => ipcRenderer.invoke('dialog:openModel'),
     openVideo: () => ipcRenderer.invoke('dialog:openVideo'),
+    openAudio: () => ipcRenderer.invoke('dialog:openAudio'),
     openDirectory: () => ipcRenderer.invoke('dialog:openDirectory'),
     openExecutable: () => ipcRenderer.invoke('dialog:openExecutable')
   },
   file: {
     read: (filePath: string) => ipcRenderer.invoke('file:read', filePath),
     openProject: (filePath?: string) => ipcRenderer.invoke('file:openProject', filePath),
-    savePng: (data: Uint8Array, suggestedName: string) => ipcRenderer.invoke('file:savePng', data, suggestedName),
+    savePng: (data: Uint8Array, suggestedName: string, sourceDirectory?: string) =>
+      ipcRenderer.invoke('file:savePng', data, suggestedName, sourceDirectory),
     saveText: (text: string, suggestedName: string) => ipcRenderer.invoke('file:saveText', text, suggestedName),
     saveBinary: (data: Uint8Array, suggestedName: string) => ipcRenderer.invoke('file:saveBinary', data, suggestedName),
     saveProject: (data: Uint8Array, suggestedName: string) => ipcRenderer.invoke('file:saveProject', data, suggestedName),
@@ -72,6 +74,15 @@ contextBridge.exposeInMainWorld('nyxel', {
       const listener = (_event: unknown, progress: unknown) => callback(progress);
       ipcRenderer.on('video:progress', listener);
       return () => ipcRenderer.removeListener('video:progress', listener);
+    },
+    rifeStatus: () => ipcRenderer.invoke('video:rifeStatus'),
+    downloadRife: () => ipcRenderer.invoke('video:downloadRife'),
+    interpolate: (options: unknown) => ipcRenderer.invoke('video:interpolate', options),
+    cancelInterpolate: () => ipcRenderer.invoke('video:cancelInterpolate'),
+    onRifeProgress: (callback: (progress: unknown) => void) => {
+      const listener = (_event: unknown, progress: unknown) => callback(progress);
+      ipcRenderer.on('video:rifeProgress', listener);
+      return () => ipcRenderer.removeListener('video:rifeProgress', listener);
     }
   },
   download: {
@@ -161,6 +172,7 @@ contextBridge.exposeInMainWorld('nyxel', {
     openDir: () => ipcRenderer.invoke('notes:openDir')
   },
   audio: {
-    source: () => ipcRenderer.invoke('audio:source')
+    source: () => ipcRenderer.invoke('audio:source'),
+    exportMp3: (options: unknown) => ipcRenderer.invoke('audio:exportMp3', options)
   }
 });

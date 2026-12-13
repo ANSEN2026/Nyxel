@@ -5,6 +5,7 @@ import { startTitleWave } from './lib/title-wave';
 import type { AccountUser, AppInfo, RecentProject, Settings, StatusApi, ToastApi, ToastKind, ViewName } from './types';
 import { AboutView } from './views/about';
 import { AccountView } from './views/account';
+import { AudioView } from './views/audio';
 import { ColorView } from './views/color';
 import { DownloadView } from './views/download';
 import { DrawView } from './views/draw';
@@ -67,11 +68,6 @@ appRoot.innerHTML = `
             <span class="nav-label">配色</span>
             <span class="nav-tooltip">配色 Ctrl+3</span>
           </button>
-          <button class="nav-button" data-view="draw" type="button">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4.2 19.8 4-1 11-11a2.1 2.1 0 0 0-3-3l-11 11z"/><path d="m13.7 6.3 3.9 3.9M4.2 19.8l1-4"/></svg>
-            <span class="nav-label">绘画</span>
-            <span class="nav-tooltip">绘画 Ctrl+8</span>
-          </button>
           <button class="nav-button" data-view="video" type="button">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.2"/><path d="m9 9 4 2.6-4 2.6z"/><path d="M16.8 9v4.2M15.6 12l1.2 1.2 1.2-1.2"/></svg>
             <span class="nav-label">视频压缩</span>
@@ -83,18 +79,35 @@ appRoot.innerHTML = `
             <span class="nav-tooltip">下载 Ctrl+9</span>
           </button>
         </div>
-        <div class="nav-group">
-          <div class="nav-section-title">信息</div>
-          <button class="nav-button" data-view="videos" type="button">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M3.5 9h17M7 5v4M17 5v4"/><path d="m10 12.2 4.2 2.4-4.2 2.4z"/></svg>
-            <span class="nav-label">视频作品</span>
-            <span class="nav-tooltip">视频作品 Ctrl+7</span>
+        <div class="nav-group nav-extensions" id="nav-extensions-group">
+          <button class="nav-button nav-extensions-toggle" id="btn-nav-extensions" type="button" aria-expanded="false" title="展开扩展" aria-label="展开扩展">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4.2 7.8 4-7.8 4-7.8-4z"/><path d="m4.2 12.2 7.8 4 7.8-4"/><path d="m4.2 16.2 7.8 4 7.8-4"/></svg>
+            <span class="nav-label">扩展</span>
+            <svg class="nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 10 4 4 4-4"/></svg>
+            <span class="nav-tooltip">展开扩展</span>
           </button>
-          <button class="nav-button" data-view="notes" type="button">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.2 3.8h8.2l3.8 3.8V20H6.2z"/><path d="M14.4 3.8v3.9h3.8M9 12h6M9 15.5h6"/></svg>
-            <span class="nav-label">备忘录</span>
-            <span class="nav-tooltip">备忘录 Ctrl+Shift+N</span>
-          </button>
+          <div class="nav-extensions-body" id="nav-extensions">
+            <button class="nav-button" data-view="audio" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>
+              <span class="nav-label">音频调节</span>
+              <span class="nav-tooltip">音频调节</span>
+            </button>
+            <button class="nav-button" data-view="draw" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4.2 19.8 4-1 11-11a2.1 2.1 0 0 0-3-3l-11 11z"/><path d="m13.7 6.3 3.9 3.9M4.2 19.8l1-4"/></svg>
+              <span class="nav-label">绘画</span>
+              <span class="nav-tooltip">绘画 Ctrl+8</span>
+            </button>
+            <button class="nav-button" data-view="videos" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M3.5 9h17M7 5v4M17 5v4"/><path d="m10 12.2 4.2 2.4-4.2 2.4z"/></svg>
+              <span class="nav-label">视频作品</span>
+              <span class="nav-tooltip">视频作品 Ctrl+7</span>
+            </button>
+            <button class="nav-button" data-view="notes" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.2 3.8h8.2l3.8 3.8V20H6.2z"/><path d="M14.4 3.8v3.9h3.8M9 12h6M9 15.5h6"/></svg>
+              <span class="nav-label">备忘录</span>
+              <span class="nav-tooltip">备忘录 Ctrl+Shift+N</span>
+            </button>
+          </div>
         </div>
       </nav>
       <div class="sidebar-bottom">
@@ -172,6 +185,17 @@ const sponsorCard = document.querySelector('#sponsor-card') as HTMLElement | nul
 const updateButton = document.querySelector('#btn-update') as HTMLButtonElement | null;
 const titleWaveCanvas = document.querySelector('#titlebar-wave') as HTMLCanvasElement | null;
 if (titleWaveCanvas) startTitleWave(titleWaveCanvas);
+
+window.addEventListener('focus', () => {
+  void syncAudioMonitor();
+});
+window.addEventListener('blur', () => {
+  audioMonitor.stop();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) audioMonitor.stop();
+  else void syncAudioMonitor();
+});
 
 let updateCheckInFlight = false;
 
@@ -328,6 +352,7 @@ let videosView: FilesView;
 let drawView: DrawView;
 let downloadView: DownloadView;
 let notesView: NotesView;
+let audioView: AudioView;
 let settingsView: SettingsView;
 let aboutView: AboutView;
 let accountView: AccountView;
@@ -371,9 +396,11 @@ function applyAccountIndicator(user: AccountUser | null): void {
   if (tooltip) tooltip.textContent = user ? user.displayName : '登录 / 注册';
 }
 
-async function applyAudioMonitor(enabled: boolean, notify = false): Promise<void> {
-  titleWaveCanvas?.classList.toggle('hidden', !enabled);
-  if (!enabled) {
+let audioVisualizerEnabled = false;
+
+async function syncAudioMonitor(notify = false): Promise<void> {
+  const shouldRun = audioVisualizerEnabled && !document.hidden && document.hasFocus();
+  if (!shouldRun) {
     audioMonitor.stop();
     return;
   }
@@ -384,7 +411,18 @@ async function applyAudioMonitor(enabled: boolean, notify = false): Promise<void
     const message = error instanceof Error ? error.message : String(error);
     console.warn('audio monitor unavailable', message);
     if (notify) toast(`系统音频监听未启动：${message}`, 'error');
+    return;
   }
+  // Focus can be lost while the stream is opening; release it immediately.
+  if (!audioVisualizerEnabled || document.hidden || !document.hasFocus()) {
+    audioMonitor.stop();
+  }
+}
+
+async function applyAudioMonitor(enabled: boolean, notify = false): Promise<void> {
+  audioVisualizerEnabled = enabled;
+  titleWaveCanvas?.classList.toggle('hidden', !enabled);
+  await syncAudioMonitor(notify);
 }
 
 async function saveSettings(next: Settings): Promise<void> {
@@ -474,6 +512,12 @@ async function openVideoPath(path: string): Promise<void> {
   await videoView.loadPath(path);
 }
 
+async function openAudioPath(path: string): Promise<void> {
+  showView('audio');
+  updateTitle('音频调节', basename(path));
+  await audioView.loadPath(path);
+}
+
 function showView(view: ViewName): void {
   if (currentView === 'texture') textureView.deactivate();
   if (currentView === 'model') modelView.deactivate();
@@ -486,6 +530,7 @@ function showView(view: ViewName): void {
   if (currentView === 'draw') drawView.deactivate();
   if (currentView === 'download') downloadView.deactivate();
   if (currentView === 'notes') notesView.deactivate();
+  if (currentView === 'audio') audioView.deactivate();
 
   currentView = view;
   if (isResourceView(view)) {
@@ -510,6 +555,7 @@ function showView(view: ViewName): void {
   drawView.element.classList.toggle('hidden', view !== 'draw');
   downloadView.element.classList.toggle('hidden', view !== 'download');
   notesView.element.classList.toggle('hidden', view !== 'notes');
+  audioView.element.classList.toggle('hidden', view !== 'audio');
 
   document.querySelectorAll('.nav-button').forEach((button) => {
     const element = button as HTMLElement;
@@ -523,6 +569,9 @@ function showView(view: ViewName): void {
     button.classList.toggle('active', active);
     button.setAttribute('aria-selected', String(active));
   });
+  if (view === 'draw' || view === 'videos' || view === 'notes' || view === 'audio') {
+    setNavExtensions(true, false);
+  }
 
   const viewLabels: Record<ViewName, string> = {
     home: '首页',
@@ -536,7 +585,8 @@ function showView(view: ViewName): void {
     videos: '视频作品',
     draw: '绘画',
     download: '下载',
-    notes: '备忘录'
+    notes: '备忘录',
+    audio: '音频调节'
   };
   status.set(viewLabels[view], '', '');
 
@@ -573,6 +623,9 @@ function showView(view: ViewName): void {
   } else if (view === 'notes') {
     void notesView.activate();
     updateTitle('备忘录');
+  } else if (view === 'audio') {
+    audioView.activate();
+    updateTitle('音频调节');
   } else {
     modelView.activate();
     updateTitle('模型');
@@ -596,10 +649,32 @@ async function captureScreenshot(): Promise<void> {
 }
 
 const SIDEBAR_COLLAPSED_KEY = 'nyxel.sidebar.collapsed';
+const NAV_EXTENSIONS_KEY = 'nyxel.sidebar.extensions';
+
+function setNavExtensions(expanded: boolean, persist: boolean): void {
+  const group = document.querySelector('#nav-extensions-group') as HTMLElement | null;
+  const toggle = document.querySelector('#btn-nav-extensions') as HTMLButtonElement | null;
+  if (!group || !toggle) return;
+  group.classList.toggle('expanded', expanded);
+  toggle.setAttribute('aria-expanded', String(expanded));
+  toggle.setAttribute('aria-label', expanded ? '收起扩展' : '展开扩展');
+  toggle.title = expanded ? '收起扩展' : '展开扩展';
+  const tooltip = toggle.querySelector('.nav-tooltip');
+  if (tooltip) tooltip.textContent = expanded ? '收起扩展' : '展开扩展';
+  if (persist) {
+    try {
+      localStorage.setItem(NAV_EXTENSIONS_KEY, expanded ? '1' : '0');
+    } catch {
+      // ignore storage failures
+    }
+  }
+}
 
 function bindSidebar(): void {
   const sidebar = document.querySelector('#sidebar') as HTMLElement | null;
   const toggle = document.querySelector('#btn-sidebar-toggle') as HTMLButtonElement | null;
+  const extensionsToggle = document.querySelector('#btn-nav-extensions') as HTMLButtonElement | null;
+  const extensionsGroup = document.querySelector('#nav-extensions-group') as HTMLElement | null;
   if (!sidebar || !toggle) return;
 
   const apply = (collapsed: boolean, persist: boolean): void => {
@@ -624,6 +699,17 @@ function bindSidebar(): void {
   }
   apply(collapsed, false);
   toggle.addEventListener('click', () => apply(!sidebar.classList.contains('collapsed'), true));
+
+  let extensionsExpanded = false;
+  try {
+    extensionsExpanded = localStorage.getItem(NAV_EXTENSIONS_KEY) === '1';
+  } catch {
+    // ignore storage failures
+  }
+  setNavExtensions(extensionsExpanded, false);
+  extensionsToggle?.addEventListener('click', () => {
+    setNavExtensions(!extensionsGroup?.classList.contains('expanded'), true);
+  });
 }
 
 function bindWindowControls(): void {
@@ -757,7 +843,8 @@ function bindNav(): void {
         showView(resourceTab);
         return;
       }
-      showView((element.dataset.view as ViewName) ?? 'home');
+      if (!element.dataset.view) return;
+      showView(element.dataset.view as ViewName);
     });
   });
 }
@@ -788,6 +875,7 @@ async function bootstrap(): Promise<void> {
   drawView = new DrawView(callbacks);
   downloadView = new DownloadView(callbacks);
   notesView = new NotesView(callbacks);
+  audioView = new AudioView(callbacks);
   settingsView = new SettingsView(saveSettings, toast);
   aboutView = new AboutView(toast);
   accountView = new AccountView(toast, applyAccountIndicator);
@@ -820,7 +908,8 @@ async function bootstrap(): Promise<void> {
     videosView.element,
     drawView.element,
     downloadView.element,
-    notesView.element
+    notesView.element,
+    audioView.element
   );
   textureView.element.classList.add('hidden');
   modelView.element.classList.add('hidden');
@@ -833,6 +922,7 @@ async function bootstrap(): Promise<void> {
   drawView.element.classList.add('hidden');
   downloadView.element.classList.add('hidden');
   notesView.element.classList.add('hidden');
+  audioView.element.classList.add('hidden');
   document.body.append(settingsView.element, aboutView.element, accountView.element);
 
   bindSidebar();
@@ -856,6 +946,7 @@ async function bootstrap(): Promise<void> {
     openModelPath,
     openColorPath,
     openVideoPath,
+    openAudioPath,
     applyModelTexturePath: (path: string) => modelView.applyExternalTexturePath(path)
   };
 
