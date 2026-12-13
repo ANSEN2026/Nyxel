@@ -4504,8 +4504,8 @@ label {
 .model-marquee {
   position: absolute;
   z-index: 9;
-  border: 1px dashed #4ade80;
-  background: rgba(74, 222, 128, 0.08);
+  border: 1px solid #9aa0aa;
+  background: rgba(154, 160, 170, 0.08);
   pointer-events: none;
 }
 
