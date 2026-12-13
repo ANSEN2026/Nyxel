@@ -62,42 +62,6 @@ export class SettingsView {
           </section>
 
           <section class="settings-section">
-            <h3>配色</h3>
-            <div class="settings-row">
-              <div class="settings-label">提取色数</div>
-              <div class="settings-control">
-                <select id="set-color-count">
-                  <option value="4">4 色</option>
-                  <option value="6">6 色</option>
-                  <option value="8">8 色</option>
-                  <option value="12">12 色</option>
-                </select>
-              </div>
-            </div>
-            <div class="settings-row">
-              <div class="settings-label">占比口径</div>
-              <div class="settings-control">
-                <select id="set-color-ratio">
-                  <option value="perceptual">感知占比</option>
-                  <option value="pixel">像素占比</option>
-                </select>
-              </div>
-            </div>
-            <div class="settings-row">
-              <div class="settings-label">忽略接近纯黑 / 纯白</div>
-              <div class="settings-control">
-                <input id="set-color-ignore" class="toggle" type="checkbox">
-              </div>
-            </div>
-            <div class="settings-row">
-              <div class="settings-label">透明像素阈值</div>
-              <div class="settings-control">
-                <input id="set-color-alpha" type="text" inputmode="decimal">
-              </div>
-            </div>
-          </section>
-
-          <section class="settings-section">
             <h3>通用</h3>
             <div class="settings-row">
               <div class="settings-label">撤回记录次数</div>
@@ -224,10 +188,6 @@ export class SettingsView {
     const screenshotDir = this.element.querySelector('#set-screenshot-dir') as HTMLInputElement;
     const videoNoteDir = this.element.querySelector('#set-video-note-dir') as HTMLInputElement;
     const hardware = this.element.querySelector('#set-hw') as HTMLInputElement;
-    const colorCount = this.element.querySelector('#set-color-count') as HTMLSelectElement;
-    const colorRatio = this.element.querySelector('#set-color-ratio') as HTMLSelectElement;
-    const colorIgnore = this.element.querySelector('#set-color-ignore') as HTMLInputElement;
-    const colorAlpha = this.element.querySelector('#set-color-alpha') as HTMLInputElement;
 
     theme.addEventListener('change', () => {
       this.patch({ theme: theme.value as Theme });
@@ -251,19 +211,6 @@ export class SettingsView {
     });
     hardware.addEventListener('change', () => {
       this.patch({ hardwareAcceleration: hardware.checked });
-    });
-    colorCount.addEventListener('change', () => {
-      this.patch({ colorCount: Number(colorCount.value) || 6 });
-    });
-    colorRatio.addEventListener('change', () => {
-      this.patch({ colorRatioMode: colorRatio.value as Settings['colorRatioMode'] });
-    });
-    colorIgnore.addEventListener('change', () => {
-      this.patch({ colorIgnoreNearBW: colorIgnore.checked });
-    });
-    colorAlpha.addEventListener('change', () => {
-      const value = Number(colorAlpha.value);
-      this.patch({ colorAlphaThreshold: Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0.05 });
     });
 
     this.element.querySelector('[data-action="browse-export"]')?.addEventListener('click', async () => {
@@ -376,10 +323,6 @@ export class SettingsView {
     (this.element.querySelector('#set-hw') as HTMLInputElement).checked = settings.hardwareAcceleration;
     (this.element.querySelector('#set-ffmpeg') as HTMLInputElement).value = settings.ffmpegPath;
     (this.element.querySelector('#set-hotkey') as HTMLInputElement).value = settings.screenshotHotkey;
-    (this.element.querySelector('#set-color-count') as HTMLSelectElement).value = String(settings.colorCount);
-    (this.element.querySelector('#set-color-ratio') as HTMLSelectElement).value = settings.colorRatioMode;
-    (this.element.querySelector('#set-color-ignore') as HTMLInputElement).checked = settings.colorIgnoreNearBW;
-    (this.element.querySelector('#set-color-alpha') as HTMLInputElement).value = String(settings.colorAlphaThreshold);
     (this.element.querySelector('#set-cache-dir') as HTMLElement).textContent = settings.cacheDir;
     (this.element.querySelector('#set-version') as HTMLElement).textContent = `v${appInfo.version}`;
     (this.element.querySelector('#set-runtime') as HTMLElement).textContent = `Electron ${window.nyxel.versions.electron} · Chromium ${window.nyxel.versions.chrome} · ${appInfo.platform}/${appInfo.arch}`;
