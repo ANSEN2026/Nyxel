@@ -48,7 +48,7 @@ interface RecentProject {
 }
 
 interface Settings {
-  schemaVersion: 3;
+  schemaVersion: 4;
   theme: Theme;
   language: 'zh' | 'en' | 'system';
   exportDir: string;
@@ -161,8 +161,8 @@ function settingsFile(): string {
 
 function defaultSettings(): Settings {
   return {
-    schemaVersion: 3,
-    theme: 'light',
+    schemaVersion: 4,
+    theme: 'system',
     language: 'system',
     exportDir: path.join(app.getPath('documents'), 'Nyxel'),
     screenshotDir: path.join(app.getPath('documents'), 'Nyxel', 'Screenshots'),
@@ -211,17 +211,16 @@ function loadSettings(): Settings {
     const merged: Settings = {
       ...defaults,
       ...parsed,
-      schemaVersion: 3,
-      // The glacier-white redesign is a one-time appearance migration. Keep
-      // later user choices intact, but move existing profiles to light once.
-      theme: previousSchema < 3 ? 'light' : parsed.theme ?? defaults.theme,
+      schemaVersion: 4,
+      // Existing profiles reset once to the system theme; later choices stay intact.
+      theme: previousSchema < 4 ? 'system' : parsed.theme ?? defaults.theme,
       closeBehavior: parsed.closeBehavior === 'tray' || parsed.closeBehavior === 'quit' ? parsed.closeBehavior : 'ask',
       undoHistoryLimit: Math.max(1, Math.min(100, Math.round(Number(parsed.undoHistoryLimit) || defaults.undoHistoryLimit))),
       recentProjects: Array.isArray(parsed.recentProjects)
         ? parsed.recentProjects.filter((item): item is RecentProject => Boolean(item && item.type && item.path && item.name)).slice(0, 8)
         : []
     };
-    if (previousSchema < 3) saveSettings(merged);
+    if (previousSchema < 4) saveSettings(merged);
     return merged;
   } catch {
     try {
@@ -5506,7 +5505,7 @@ function registerIpc(): void {
 
   ipcMain.handle('settings:load', () => loadSettings());
   ipcMain.handle('settings:save', (_event, settings: Settings) => {
-    const merged: Settings = { ...defaultSettings(), ...settings, schemaVersion: 3 };
+    const merged: Settings = { ...defaultSettings(), ...settings, schemaVersion: 4 };
     saveSettings(merged);
     return merged;
   });

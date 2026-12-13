@@ -29,12 +29,14 @@ export class SettingsView {
             <h3>外观</h3>
             <div class="settings-row">
               <div class="settings-label">主题</div>
-              <div class="settings-control">
+              <div class="settings-control theme-control">
                 <select id="set-theme">
                   <option value="dark">暗夜紫蓝</option>
                   <option value="light">云雾白</option>
                   <option value="system">跟随系统</option>
+                  <option value="time">跟随时间</option>
                 </select>
+                <div class="settings-hint">跟随时间：07:00–19:00 使用云雾白，其余时间使用暗夜紫蓝</div>
               </div>
             </div>
             <div class="settings-row">

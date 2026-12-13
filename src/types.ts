@@ -1,5 +1,5 @@
 export type ViewName = 'home' | 'texture' | 'model' | 'color' | 'gallery' | 'textures' | 'models' | 'video' | 'videos' | 'draw' | 'download' | 'notes' | 'audio' | 'plugins';
-export type Theme = 'dark' | 'light' | 'system';
+export type Theme = 'dark' | 'light' | 'system' | 'time';
 export type UpdateChannel = 'stable' | 'beta';
 
 export interface RecentProject {
@@ -10,7 +10,7 @@ export interface RecentProject {
 }
 
 export interface Settings {
-  schemaVersion: 3;
+  schemaVersion: 4;
   theme: Theme;
   language: 'zh' | 'en' | 'system';
   exportDir: string;

@@ -417,10 +417,17 @@ function updateTitle(label: string, file?: string): void {
   titlebarTitle.innerHTML = `当前：<strong>${label}</strong>${file ? ` · ${file}` : ''}`;
 }
 
+function resolveTimeTheme(): 'light' | 'dark' {
+  const hour = new Date().getHours();
+  return hour >= 7 && hour < 19 ? 'light' : 'dark';
+}
+
 function applyTheme(theme: Settings['theme']): void {
   const resolved = theme === 'system'
     ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-    : theme;
+    : theme === 'time'
+      ? resolveTimeTheme()
+      : theme;
   document.documentElement.dataset.theme = resolved;
 }
 
@@ -922,6 +929,9 @@ async function bootstrap(): Promise<void> {
   media.addEventListener('change', () => {
     if (settings.theme === 'system') applyTheme('system');
   });
+  window.setInterval(() => {
+    if (settings.theme === 'time') applyTheme('time');
+  }, 30_000);
 
   homeView = new HomeView(callbacks, () => settings.recentProjects ?? []);
   colorView = new ColorView(toast, status, () => settings, saveSettings);
