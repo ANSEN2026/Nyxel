@@ -190,6 +190,7 @@ export class AudioView {
                 <span id="audio-runtime-text">需要下载 ffmpeg 音频组件</span>
                 <div class="audio-runtime-track"><div id="audio-runtime-bar"></div></div>
                 <button type="button" id="audio-runtime-download">下载组件</button>
+                <button type="button" id="audio-runtime-plugins">打开插件中心</button>
               </div>
               <button type="button" class="primary audio-export-button" data-audio-export disabled>导出 MP3</button>
               <p class="audio-export-status" id="audio-export-status">当前没有未导出的调整</p>
@@ -307,6 +308,7 @@ export class AudioView {
       this.bitrate = Number(this.bitrateSelect.value) || 192;
     });
     this.runtimeButton.addEventListener('click', () => void this.downloadRuntime());
+    this.element.querySelector('#audio-runtime-plugins')?.addEventListener('click', () => this.callbacks.openPlugins());
 
     this.waveCanvas.addEventListener('pointerdown', (event) => this.onWavePointerDown(event));
     window.addEventListener('pointermove', (event) => this.onWavePointerMove(event));

@@ -1267,6 +1267,7 @@ export class TextureView {
                 <strong>需要下载外部运行时</strong>
                 <span>AI 超分依赖 Upscayl / Real-ESRGAN 运行时和模型（约 33–45 MB），首次使用会联网下载，之后可离线使用。</span>
               </div>
+              <button class="plugin-warning-action" type="button" data-ai-open-plugins>打开插件中心</button>
             </div>
             <div class="ai-engine-row">
               <label for="ai-engine">超分引擎</label>
@@ -1605,6 +1606,7 @@ export class TextureView {
       button.addEventListener('click', () => this.closeAiPanel());
     });
     this.element.querySelector('[data-ai-download]')?.addEventListener('click', () => void this.downloadAiRuntime());
+    this.element.querySelector('[data-ai-open-plugins]')?.addEventListener('click', () => this.callbacks.openPlugins());
     this.element.querySelector('[data-ai-cancel]')?.addEventListener('click', () => void this.cancelAi());
     this.aiEngineSelect.addEventListener('change', () => {
       this.aiEngine = (this.aiEngineSelect.value as AiEngine) || 'upscayl';

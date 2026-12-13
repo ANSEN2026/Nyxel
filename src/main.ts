@@ -13,6 +13,7 @@ import { FilesView } from './views/files';
 import { HomeView } from './views/home';
 import { ModelView } from './views/model';
 import { NotesView } from './views/notes';
+import { PluginsView } from './views/plugins';
 import { SettingsView } from './views/settings';
 import { setUndoHistoryLimit } from './lib/undo-history';
 import { TextureView } from './views/texture';
@@ -122,6 +123,9 @@ appRoot.innerHTML = `
         <canvas class="titlebar-wave" id="titlebar-wave" aria-hidden="true"></canvas>
         <div class="titlebar-title" id="titlebar-title">当前：<strong>首页</strong></div>
         <div class="titlebar-actions">
+          <button id="btn-plugins" type="button" title="插件中心" aria-label="插件中心">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.2v4.2M15 3.2v4.2"/><path d="M7.2 7.4h9.6v3.2a4.8 4.8 0 0 1-9.6 0z"/><path d="M12 15.4v5.4"/></svg>
+          </button>
           <button id="btn-update" class="update-button" type="button" title="下载最新版本" aria-label="下载最新版本">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.2"/><path d="M12 16.2V7.8M8.6 11.2 12 7.8l3.4 3.4"/></svg>
           </button>
@@ -353,6 +357,7 @@ let drawView: DrawView;
 let downloadView: DownloadView;
 let notesView: NotesView;
 let audioView: AudioView;
+let pluginsView: PluginsView;
 let settingsView: SettingsView;
 let aboutView: AboutView;
 let accountView: AccountView;
@@ -462,6 +467,7 @@ const callbacks = {
   renameTextureTitle: (name: string) => updateTitle('贴图', name),
   renameModelTitle: (name: string) => updateTitle('模型', name),
   pushRecent: addRecent,
+  openPlugins: () => showView('plugins'),
   toast,
   status
 };
@@ -531,6 +537,7 @@ function showView(view: ViewName): void {
   if (currentView === 'download') downloadView.deactivate();
   if (currentView === 'notes') notesView.deactivate();
   if (currentView === 'audio') audioView.deactivate();
+  if (currentView === 'plugins') pluginsView.deactivate();
 
   currentView = view;
   if (isResourceView(view)) {
@@ -556,6 +563,7 @@ function showView(view: ViewName): void {
   downloadView.element.classList.toggle('hidden', view !== 'download');
   notesView.element.classList.toggle('hidden', view !== 'notes');
   audioView.element.classList.toggle('hidden', view !== 'audio');
+  pluginsView.element.classList.toggle('hidden', view !== 'plugins');
 
   document.querySelectorAll('.nav-button').forEach((button) => {
     const element = button as HTMLElement;
@@ -564,6 +572,7 @@ function showView(view: ViewName): void {
       : element.dataset.view === view;
     element.classList.toggle('active', active);
   });
+  document.querySelector('#btn-plugins')?.classList.toggle('active', view === 'plugins');
   resourceShell?.querySelectorAll<HTMLButtonElement>('[data-resource-tab]').forEach((button) => {
     const active = button.dataset.resourceTab === view;
     button.classList.toggle('active', active);
@@ -586,7 +595,8 @@ function showView(view: ViewName): void {
     draw: '绘画',
     download: '下载',
     notes: '备忘录',
-    audio: '音频调节'
+    audio: '音频调节',
+    plugins: '插件中心'
   };
   status.set(viewLabels[view], '', '');
 
@@ -626,6 +636,9 @@ function showView(view: ViewName): void {
   } else if (view === 'audio') {
     audioView.activate();
     updateTitle('音频调节');
+  } else if (view === 'plugins') {
+    pluginsView.activate();
+    updateTitle('插件中心');
   } else {
     modelView.activate();
     updateTitle('模型');
@@ -719,6 +732,7 @@ function bindWindowControls(): void {
   document.querySelector('#btn-min')?.addEventListener('click', () => void window.nyxel.window.minimize());
   document.querySelector('#btn-close')?.addEventListener('click', () => void window.nyxel.window.close());
   document.querySelector('#btn-account')?.addEventListener('click', () => void accountView.open());
+  document.querySelector('#btn-plugins')?.addEventListener('click', () => showView('plugins'));
   document.querySelector('#btn-settings')?.addEventListener('click', () => void settingsView.open(settings, appInfo));
   document.querySelector('#btn-about')?.addEventListener('click', () => aboutView.open(appInfo));
   document.querySelector('#btn-screenshot')?.addEventListener('click', () => void captureScreenshot());
@@ -876,6 +890,7 @@ async function bootstrap(): Promise<void> {
   downloadView = new DownloadView(callbacks);
   notesView = new NotesView(callbacks);
   audioView = new AudioView(callbacks);
+  pluginsView = new PluginsView(callbacks);
   settingsView = new SettingsView(saveSettings, toast);
   aboutView = new AboutView(toast);
   accountView = new AccountView(toast, applyAccountIndicator);
@@ -909,7 +924,8 @@ async function bootstrap(): Promise<void> {
     drawView.element,
     downloadView.element,
     notesView.element,
-    audioView.element
+    audioView.element,
+    pluginsView.element
   );
   textureView.element.classList.add('hidden');
   modelView.element.classList.add('hidden');
@@ -923,6 +939,7 @@ async function bootstrap(): Promise<void> {
   downloadView.element.classList.add('hidden');
   notesView.element.classList.add('hidden');
   audioView.element.classList.add('hidden');
+  pluginsView.element.classList.add('hidden');
   document.body.append(settingsView.element, aboutView.element, accountView.element);
 
   bindSidebar();

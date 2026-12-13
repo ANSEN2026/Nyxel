@@ -113,6 +113,7 @@ export class VideoView {
             <strong>需要下载外部组件</strong>
             <span>视频压缩依赖 ffmpeg 运行时（约 200 MB），首次使用会联网下载，下载后可离线使用。</span>
           </div>
+          <button class="plugin-warning-action" type="button" data-action="open-plugins">打开插件中心</button>
         </div>
         <div class="video-runtime hidden" id="video-runtime">
           <div class="video-runtime-info">
@@ -124,6 +125,7 @@ export class VideoView {
             <span id="video-runtime-percent">0%</span>
           </div>
           <button class="primary" data-action="download">下载 ffmpeg</button>
+          <button data-action="open-plugins">插件中心</button>
         </div>
 
         <div class="video-empty" id="video-empty">
@@ -245,6 +247,7 @@ export class VideoView {
                 <span id="rife-runtime-percent">0%</span>
               </div>
               <button class="primary" data-action="download-rife">下载 RIFE</button>
+              <button data-action="open-plugins">插件中心</button>
             </div>
           </section>
 
@@ -318,6 +321,9 @@ export class VideoView {
     this.element.querySelector('[data-action="open-output"]')?.addEventListener('click', () => void this.openOutputFolder());
     this.element.querySelector('[data-action="browse-output"]')?.addEventListener('click', () => void this.chooseOutputDir());
     this.element.querySelector('[data-action="download"]')?.addEventListener('click', () => void this.downloadRuntime());
+    this.element.querySelectorAll('[data-action="open-plugins"]').forEach((button) => {
+      button.addEventListener('click', () => this.callbacks.openPlugins());
+    });
     this.element.querySelector('[data-action="start"]')?.addEventListener('click', () => void this.startCompress());
     this.element.querySelector('[data-action="cancel"]')?.addEventListener('click', () => void this.cancelCompress());
     this.element.querySelector('[data-action="show-output"]')?.addEventListener('click', () => {

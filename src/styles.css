@@ -12618,3 +12618,237 @@ html[data-theme='dark'] .account-avatar {
     height: 200px;
   }
 }
+
+/* ------------------------------------------------------------------
+   Plugin center
+   ------------------------------------------------------------------ */
+.plugin-warning-action {
+  margin-left: auto;
+  flex: none;
+  align-self: flex-start;
+  padding: 5px 10px;
+  border: 1px solid rgba(122, 86, 0, 0.35);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.55);
+  color: #7a5600;
+  font-size: 11px;
+}
+
+.plugin-warning-action:hover {
+  background: rgba(255, 255, 255, 0.8);
+}
+
+html[data-theme="dark"] .plugin-warning-action {
+  border-color: rgba(255, 227, 161, 0.35);
+  background: rgba(255, 227, 161, 0.1);
+  color: #ffe3a1;
+}
+
+html[data-theme="dark"] .plugin-warning-action:hover {
+  background: rgba(255, 227, 161, 0.18);
+}
+
+.plugins-body {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+  overflow: auto;
+}
+
+.plugins-hero {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.plugins-hero h2 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+
+.plugins-hero p {
+  margin: 0;
+  max-width: 720px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.plugins-speed {
+  margin-left: auto;
+  flex: none;
+  padding: 5px 10px;
+  border: 1px solid var(--accent-border);
+  border-radius: 99px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.plugins-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px;
+}
+
+.plugin-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.plugin-card.downloading {
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.plugin-card.installed {
+  border-color: rgba(79, 155, 134, 0.45);
+}
+
+.plugin-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.plugin-card-icon {
+  width: 38px;
+  height: 38px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.plugin-card-icon svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.plugin-card-title {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.plugin-card-title strong {
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.plugin-card-title span {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.plugin-badge {
+  margin-left: auto;
+  flex: none;
+  padding: 3px 8px;
+  border-radius: 99px;
+  background: var(--panel-3);
+  color: var(--muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.plugin-badge.ok {
+  background: rgba(79, 155, 134, 0.14);
+  color: #3f8a73;
+}
+
+.plugin-card-desc {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.plugin-card-size {
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.plugin-card-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.plugin-progress-track {
+  flex: 1;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--panel-3);
+}
+
+.plugin-progress-track > div {
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 0.18s ease;
+}
+
+.plugin-card-progress > span {
+  width: 34px;
+  color: var(--muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.plugin-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.plugin-card-actions button {
+  min-width: 84px;
+  flex: none;
+}
+
+.plugin-card-actions > span {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plugin-card.installed .plugin-card-actions button:disabled {
+  border-color: rgba(79, 155, 134, 0.35);
+  background: rgba(79, 155, 134, 0.12);
+  color: #3f8a73;
+  opacity: 1;
+}

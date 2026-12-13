@@ -1,4 +1,4 @@
-export type ViewName = 'home' | 'texture' | 'model' | 'color' | 'gallery' | 'textures' | 'models' | 'video' | 'videos' | 'draw' | 'download' | 'notes' | 'audio';
+export type ViewName = 'home' | 'texture' | 'model' | 'color' | 'gallery' | 'textures' | 'models' | 'video' | 'videos' | 'draw' | 'download' | 'notes' | 'audio' | 'plugins';
 export type Theme = 'dark' | 'light' | 'system';
 export type UpdateChannel = 'stable' | 'beta';
 
@@ -520,6 +520,7 @@ export interface ViewCallbacks {
   renameTextureTitle: (name: string) => void;
   renameModelTitle: (name: string) => void;
   pushRecent: (type: 'texture' | 'model', path: string, name: string) => void;
+  openPlugins: () => void;
   toast: ToastApi;
   status: StatusApi;
 }
