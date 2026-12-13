@@ -187,11 +187,13 @@ const sidebarFooter = document.querySelector('.sidebar-footer') as HTMLElement |
 const toastContainer = document.querySelector('#toast-container') as HTMLElement;
 const sponsorCard = document.querySelector('#sponsor-card') as HTMLElement | null;
 const updateButton = document.querySelector('#btn-update') as HTMLButtonElement | null;
+const pluginsButton = document.querySelector('#btn-plugins') as HTMLButtonElement | null;
 const titleWaveCanvas = document.querySelector('#titlebar-wave') as HTMLCanvasElement | null;
 if (titleWaveCanvas) startTitleWave(titleWaveCanvas);
 
 window.addEventListener('focus', () => {
   void syncAudioMonitor();
+  void refreshPluginIndicator();
 });
 window.addEventListener('blur', () => {
   audioMonitor.stop();
@@ -251,6 +253,38 @@ async function openDownloadPage(): Promise<void> {
 }
 
 updateButton?.addEventListener('click', () => void openDownloadPage());
+
+let pluginCheckInFlight = false;
+
+async function refreshPluginIndicator(): Promise<void> {
+  if (!pluginsButton || pluginCheckInFlight) return;
+  pluginCheckInFlight = true;
+  try {
+    const available = async (task: () => Promise<{ available: boolean }>): Promise<boolean> => {
+      try {
+        return (await task()).available;
+      } catch {
+        return true;
+      }
+    };
+    const [video, rife, realesrgan, upscayl] = await Promise.all([
+      available(() => window.nyxel.video.status()),
+      available(() => window.nyxel.video.rifeStatus()),
+      available(() => window.nyxel.ai.status('realesrgan', 'realesrgan-x4plus-anime')),
+      available(() => window.nyxel.ai.status('upscayl', 'ultrasharp-4x'))
+    ]);
+    const missing = !video || !rife || !realesrgan || !upscayl;
+    pluginsButton.classList.toggle('has-missing', missing);
+    pluginsButton.title = missing ? '插件中心 · 有组件未安装' : '插件中心';
+    pluginsButton.setAttribute('aria-label', missing ? '插件中心，有组件未安装' : '插件中心');
+  } finally {
+    pluginCheckInFlight = false;
+  }
+}
+
+window.setInterval(() => {
+  if (!document.hidden && document.hasFocus()) void refreshPluginIndicator();
+}, 5000);
 
 const SPONSOR_VISIBLE_MS = 12_000;
 let sponsorDismissTimer: number | null = null;
@@ -970,6 +1004,7 @@ async function bootstrap(): Promise<void> {
   showView('home');
   status.set('就绪', '', '');
   void refreshUpdateIndicator();
+  void refreshPluginIndicator();
   window.setTimeout(() => showSponsorCard(), 1000);
   void window.nyxel.account.status()
     .then((state) => applyAccountIndicator(state.user))

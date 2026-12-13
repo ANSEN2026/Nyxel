@@ -12852,3 +12852,20 @@ html[data-theme="dark"] .plugin-warning-action:hover {
   color: #3f8a73;
   opacity: 1;
 }
+
+.titlebar-actions #btn-plugins {
+  position: relative;
+}
+
+.titlebar-actions #btn-plugins.has-missing::after {
+  content: '';
+  position: absolute;
+  top: 10px;
+  left: 14px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e5484d;
+  box-shadow: 0 0 0 2px var(--panel), 0 0 6px rgba(229, 72, 77, 0.65);
+  pointer-events: none;
+}
