@@ -1,4 +1,4 @@
-export type ViewName = 'home' | 'texture' | 'model' | 'color' | 'gallery' | 'textures' | 'models' | 'video' | 'videos' | 'draw' | 'download' | 'notes' | 'audio' | 'plugins';
+export type ViewName = 'home' | 'texture' | 'model' | 'color' | 'gallery' | 'textures' | 'models' | 'video' | 'videos' | 'draw' | 'download' | 'notes' | 'audio' | 'plugins' | 'reference';
 export type Theme = 'dark' | 'light' | 'system' | 'time';
 export type UpdateChannel = 'stable' | 'beta';
 
@@ -443,6 +443,14 @@ export interface NyxelApi {
     capture: () => Promise<{ ok: boolean; path?: string; copied?: boolean; error?: string; cancelled?: boolean }>;
     setHotkey: (accelerator: string) => Promise<{ ok: boolean; accelerator: string }>;
     onDone: (callback: (data: { ok: boolean; path?: string; copied?: boolean; error?: string; cancelled?: boolean }) => void) => () => void;
+  };
+  reference: {
+    openWindow: (path: string) => Promise<{ ok: boolean; error?: string }>;
+    setImage: (path: string) => Promise<{ ok: boolean; error?: string }>;
+    closeWindow: () => Promise<boolean>;
+    isOpen: () => Promise<boolean>;
+    mediaUrl: (path: string) => string;
+    onImageChanged: (callback: (path: string) => void) => () => void;
   };
   ai: {
     status: (engine: AiEngine, model?: string) => Promise<AiStatus>;

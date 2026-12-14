@@ -144,6 +144,8 @@ interface SelectorSession {
 let mainWindow: BrowserWindow | null = null;
 let currentHotkey = '';
 let hotkeyRegistered = false;
+let referenceWindow: BrowserWindow | null = null;
+let referenceImagePath = '';
 let selectorWindows: BrowserWindow[] = [];
 const selectorSessions = new Map<number, SelectorSession>();
 let selectorResolver: ((result: CaptureResult) => void) | null = null;
@@ -946,7 +948,8 @@ function registerMediaProtocol(): void {
       const raw = requestUrl.searchParams.get('path');
       if (!raw) return new Response('Bad request', { status: 400 });
       const filePath = path.resolve(raw);
-      const allowed = [videosDir(), galleryDir(), texturesDir()].some((dir) => isInside(dir, filePath));
+      const allowed = [videosDir(), galleryDir(), texturesDir()].some((dir) => isInside(dir, filePath)) ||
+        Boolean(referenceImagePath) && filePath === path.resolve(referenceImagePath);
       if (!allowed) return new Response('Forbidden', { status: 403 });
       const stat = await fs.promises.stat(filePath);
       if (!stat.isFile()) return new Response('Not found', { status: 404 });
@@ -1008,6 +1011,131 @@ function registerMediaProtocol(): void {
       return new Response('Not found', { status: 404 });
     }
   });
+}
+
+interface ReferenceBounds {
+  x?: number;
+  y?: number;
+  width: number;
+  height: number;
+}
+
+function referenceBoundsFile(): string {
+  return path.join(app.getPath('userData'), 'reference-window.json');
+}
+
+function loadReferenceBounds(): ReferenceBounds | null {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(referenceBoundsFile(), 'utf8')) as Partial<ReferenceBounds>;
+    if (!parsed || !Number.isFinite(parsed.width) || !Number.isFinite(parsed.height)) return null;
+    return {
+      x: Number.isFinite(parsed.x) ? Number(parsed.x) : undefined,
+      y: Number.isFinite(parsed.y) ? Number(parsed.y) : undefined,
+      width: Math.max(200, Math.round(Number(parsed.width))),
+      height: Math.max(160, Math.round(Number(parsed.height)))
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveReferenceBounds(win: BrowserWindow): void {
+  try {
+    if (win.isDestroyed() || win.isFullScreen() || win.isMaximized()) return;
+    const bounds = win.getBounds();
+    fs.mkdirSync(path.dirname(referenceBoundsFile()), { recursive: true });
+    fs.writeFileSync(referenceBoundsFile(), JSON.stringify(bounds), 'utf8');
+  } catch {
+    // Bounds persistence is best-effort.
+  }
+}
+
+function sendReferenceImage(): void {
+  if (!referenceWindow || referenceWindow.isDestroyed()) return;
+  referenceWindow.webContents.send('reference:image', referenceImagePath);
+}
+
+function broadcastReferenceImage(): void {
+  sendReferenceImage();
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('reference:imageChanged', referenceImagePath);
+  }
+}
+
+function setReferenceImage(filePath: string): { ok: boolean; error?: string } {
+  const resolved = path.resolve(String(filePath ?? ''));
+  if (!filePath || !fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+    return { ok: false, error: '参考图不存在' };
+  }
+  referenceImagePath = resolved;
+  broadcastReferenceImage();
+  return { ok: true };
+}
+
+function createReferenceWindow(): BrowserWindow {
+  if (referenceWindow && !referenceWindow.isDestroyed()) return referenceWindow;
+  const saved = loadReferenceBounds();
+  const win = new BrowserWindow({
+    x: saved?.x,
+    y: saved?.y,
+    width: saved?.width ?? 520,
+    height: saved?.height ?? 420,
+    minWidth: 200,
+    minHeight: 160,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    resizable: true,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    hasShadow: false,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'reference-preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+  referenceWindow = win;
+  if (!saved) win.center();
+  win.setAlwaysOnTop(true, 'floating');
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+
+  let saveTimer: NodeJS.Timeout | null = null;
+  const scheduleSave = (): void => {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      if (!win.isDestroyed()) saveReferenceBounds(win);
+    }, 300);
+  };
+  win.on('moved', scheduleSave);
+  win.on('resized', scheduleSave);
+  win.on('closed', () => {
+    if (saveTimer) clearTimeout(saveTimer);
+    referenceWindow = null;
+  });
+  win.webContents.on('did-finish-load', () => {
+    sendReferenceImage();
+    win.show();
+    win.focus();
+  });
+  void win.loadFile(path.join(__dirname, '..', 'electron', 'reference.html'));
+  return win;
+}
+
+function openReferenceWindow(filePath: string): { ok: boolean; error?: string } {
+  const result = setReferenceImage(filePath);
+  if (!result.ok) return result;
+  const win = createReferenceWindow();
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+  sendReferenceImage();
+  return { ok: true };
 }
 
 async function uniqueFilePath(dir: string, fileName: string): Promise<string> {
@@ -5501,6 +5629,46 @@ function registerIpc(): void {
       return true;
     }
     return false;
+  });
+
+  ipcMain.handle('reference:openWindow', (_event, filePath: string) => openReferenceWindow(filePath));
+  ipcMain.handle('reference:setImage', (_event, filePath: string) => setReferenceImage(filePath));
+  ipcMain.handle('reference:closeWindow', () => {
+    if (referenceWindow && !referenceWindow.isDestroyed()) referenceWindow.close();
+    return true;
+  });
+  ipcMain.handle('reference:isOpen', () => Boolean(referenceWindow && !referenceWindow.isDestroyed()));
+  ipcMain.handle('reference:getBounds', () => {
+    if (!referenceWindow || referenceWindow.isDestroyed()) return null;
+    const bounds = referenceWindow.getBounds();
+    return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
+  });
+  ipcMain.handle('reference:setBounds', (_event, bounds: { x?: number; y?: number; width?: number; height?: number }) => {
+    if (!referenceWindow || referenceWindow.isDestroyed()) return false;
+    const current = referenceWindow.getBounds();
+    const next = {
+      x: Number.isFinite(bounds?.x) ? Math.round(Number(bounds.x)) : current.x,
+      y: Number.isFinite(bounds?.y) ? Math.round(Number(bounds.y)) : current.y,
+      width: Math.max(200, Math.round(Number(bounds?.width) || current.width)),
+      height: Math.max(160, Math.round(Number(bounds?.height) || current.height))
+    };
+    referenceWindow.setBounds(next);
+    return true;
+  });
+  ipcMain.handle('reference:chooseImage', async () => {
+    const target = referenceWindow && !referenceWindow.isDestroyed() ? referenceWindow : mainWindow;
+    if (!target) return { ok: false, cancelled: true };
+    const result = await dialog.showOpenDialog(target, {
+      title: '选择参考图',
+      properties: ['openFile'],
+      filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'] }]
+    });
+    if (result.canceled || !result.filePaths[0]) return { ok: false, cancelled: true };
+    const applied = setReferenceImage(result.filePaths[0]);
+    return applied.ok ? { ok: true, path: referenceImagePath } : { ok: false, error: applied.error };
+  });
+  ipcMain.on('reference:close', () => {
+    if (referenceWindow && !referenceWindow.isDestroyed()) referenceWindow.close();
   });
 
   ipcMain.handle('settings:load', () => loadSettings());

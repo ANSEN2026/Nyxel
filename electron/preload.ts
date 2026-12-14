@@ -104,6 +104,18 @@ contextBridge.exposeInMainWorld('nyxel', {
       return () => ipcRenderer.removeListener('screenshot:done', listener);
     }
   },
+  reference: {
+    openWindow: (filePath: string) => ipcRenderer.invoke('reference:openWindow', filePath),
+    setImage: (filePath: string) => ipcRenderer.invoke('reference:setImage', filePath),
+    closeWindow: () => ipcRenderer.invoke('reference:closeWindow'),
+    isOpen: () => ipcRenderer.invoke('reference:isOpen'),
+    mediaUrl: (filePath: string) => `nyxel-media://local/?path=${encodeURIComponent(filePath)}`,
+    onImageChanged: (callback: (path: string) => void) => {
+      const listener = (_event: unknown, path: string) => callback(path);
+      ipcRenderer.on('reference:imageChanged', listener);
+      return () => ipcRenderer.removeListener('reference:imageChanged', listener);
+    }
+  },
   ai: {
     status: (engine: string, model?: string) => ipcRenderer.invoke('ai:status', engine, model),
     download: (engine: string, model?: string) => ipcRenderer.invoke('ai:download', engine, model),

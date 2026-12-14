@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Texture map 参考图</title>
+    <style>
+      * { box-sizing: border-box; }
+      html, body {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: transparent;
+        font-family: 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      body::after {
+        content: '';
+        position: fixed;
+        inset: 0;
+        z-index: 40;
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        pointer-events: none;
+      }
+      .dragbar {
+        position: fixed;
+        top: 6px;
+        left: 6px;
+        right: 6px;
+        height: 12px;
+        z-index: 20;
+        -webkit-app-region: drag;
+      }
+      #stage {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        cursor: grab;
+      }
+      #stage.dragging { cursor: grabbing; }
+      #image {
+        display: none;
+        max-width: none;
+        max-height: none;
+        transform-origin: center center;
+        will-change: transform;
+        pointer-events: none;
+        -webkit-user-drag: none;
+      }
+      #empty {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+        color: rgba(255, 255, 255, 0.72);
+        font-size: 12px;
+        text-shadow: 0 1px 8px rgba(0, 0, 0, 0.7);
+      }
+      #empty strong { font-size: 13px; font-weight: 500; }
+      #empty button {
+        padding: 6px 12px;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        border-radius: 6px;
+        background: rgba(20, 20, 24, 0.72);
+        color: #e8e9ed;
+        font: inherit;
+        cursor: pointer;
+      }
+      #empty button:hover { background: rgba(40, 40, 48, 0.86); }
+      .bar {
+        position: fixed;
+        left: 50%;
+        bottom: 14px;
+        z-index: 50;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        padding: 5px 7px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 9px;
+        background: rgba(18, 18, 22, 0.84);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+        backdrop-filter: blur(10px);
+        color: #e8e9ed;
+        opacity: 0;
+        pointer-events: none;
+        transform: translateX(-50%) translateY(4px);
+        transition: opacity 0.16s ease, transform 0.16s ease;
+        -webkit-app-region: no-drag;
+      }
+      body:hover .bar,
+      body.show-controls .bar {
+        opacity: 1;
+        pointer-events: auto;
+        transform: translateX(-50%);
+      }
+      .bar button {
+        width: 25px;
+        height: 24px;
+        display: grid;
+        place-items: center;
+        padding: 0;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: inherit;
+        font-size: 15px;
+        line-height: 1;
+        cursor: pointer;
+      }
+      .bar button:hover { background: rgba(255, 255, 255, 0.12); }
+      .bar .close:hover { background: rgba(229, 72, 77, 0.82); }
+      #percent {
+        width: 42px;
+        color: #c8cad1;
+        font-size: 10px;
+        font-variant-numeric: tabular-nums;
+        text-align: center;
+      }
+      .opacity {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        padding: 0 4px 0 6px;
+        border-left: 1px solid rgba(255, 255, 255, 0.12);
+        color: #b9bbc3;
+        font-size: 9px;
+      }
+      .opacity input {
+        width: 70px;
+        accent-color: #7c6cff;
+        cursor: pointer;
+      }
+      #opacityValue {
+        width: 32px;
+        color: #c8cad1;
+        font-size: 10px;
+        font-weight: 500;
+        font-variant-numeric: tabular-nums;
+        text-align: right;
+      }
+      .resize {
+        position: fixed;
+        z-index: 45;
+        -webkit-app-region: no-drag;
+      }
+      .resize.n { top: 0; left: 8px; right: 8px; height: 5px; cursor: ns-resize; }
+      .resize.s { bottom: 0; left: 8px; right: 8px; height: 6px; cursor: ns-resize; }
+      .resize.w { top: 8px; bottom: 8px; left: 0; width: 6px; cursor: ew-resize; }
+      .resize.e { top: 8px; bottom: 8px; right: 0; width: 6px; cursor: ew-resize; }
+      .resize.nw { top: 0; left: 0; width: 10px; height: 10px; cursor: nwse-resize; }
+      .resize.ne { top: 0; right: 0; width: 10px; height: 10px; cursor: nesw-resize; }
+      .resize.sw { bottom: 0; left: 0; width: 10px; height: 10px; cursor: nesw-resize; }
+      .resize.se { bottom: 0; right: 0; width: 10px; height: 10px; cursor: nwse-resize; }
+    </style>
+  </head>
+  <body>
+    <div class="dragbar"></div>
+    <div id="stage">
+      <img id="image" alt="参考图" draggable="false" />
+      <div id="empty">
+        <strong>参考图</strong>
+        <span>拖入图片前先在主界面选择</span>
+        <button type="button" id="empty-open">打开图片</button>
+      </div>
+    </div>
+    <div class="bar" id="bar">
+      <button type="button" data-act="open" title="更换图片">▣</button>
+      <button type="button" data-act="fit" title="适应窗口（双击图片）">⤢</button>
+      <button type="button" data-act="zoom-out" title="缩小">−</button>
+      <span id="percent">100%</span>
+      <button type="button" data-act="zoom-in" title="放大">+</button>
+      <label class="opacity" title="图片透明度">
+        <span>透明度</span>
+        <input id="opacity" type="range" min="10" max="100" step="1" value="100" />
+        <b id="opacityValue">100%</b>
+      </label>
+      <button type="button" class="close" data-act="close" title="关闭">×</button>
+    </div>
+    <div class="resize n" data-resize="n"></div>
+    <div class="resize s" data-resize="s"></div>
+    <div class="resize w" data-resize="w"></div>
+    <div class="resize e" data-resize="e"></div>
+    <div class="resize nw" data-resize="nw"></div>
+    <div class="resize ne" data-resize="ne"></div>
+    <div class="resize sw" data-resize="sw"></div>
+    <div class="resize se" data-resize="se"></div>
+    <script>
+      const stage = document.getElementById('stage');
+      const image = document.getElementById('image');
+      const empty = document.getElementById('empty');
+      const percent = document.getElementById('percent');
+      const opacityInput = document.getElementById('opacity');
+      const opacityValue = document.getElementById('opacityValue');
+      const bar = document.getElementById('bar');
+
+      const MIN_ZOOM = 0.1;
+      const MAX_ZOOM = 8;
+      let scale = 1;
+      let fitScale = 1;
+      let panX = 0;
+      let panY = 0;
+      let naturalWidth = 0;
+      let naturalHeight = 0;
+      let opacity = Math.max(10, Math.min(100, Number(localStorage.getItem('reference.opacity')) || 100));
+      let drag = null;
+      let resize = null;
+      let resizeFrame = 0;
+
+      opacityInput.value = String(opacity);
+      opacityValue.textContent = `${opacity}%`;
+
+      function applyTransform() {
+        image.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
+        image.style.opacity = String(opacity / 100);
+        percent.textContent = `${Math.round(scale * 100)}%`;
+        opacityValue.textContent = `${opacity}%`;
+      }
+
+      function fit() {
+        if (!naturalWidth || !naturalHeight) return;
+        const width = stage.clientWidth;
+        const height = stage.clientHeight;
+        fitScale = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.min((width - 24) / naturalWidth, (height - 24) / naturalHeight)));
+        scale = fitScale;
+        panX = 0;
+        panY = 0;
+        applyTransform();
+      }
+
+      function setImage(path) {
+        if (!path) {
+          image.removeAttribute('src');
+          image.style.display = 'none';
+          empty.style.display = 'flex';
+          naturalWidth = 0;
+          naturalHeight = 0;
+          return;
+        }
+        image.src = `nyxel-media://local/?path=${encodeURIComponent(path)}`;
+      }
+
+      image.addEventListener('load', () => {
+        naturalWidth = image.naturalWidth;
+        naturalHeight = image.naturalHeight;
+        image.style.display = 'block';
+        empty.style.display = 'none';
+        fit();
+      });
+
+      image.addEventListener('error', () => {
+        image.style.display = 'none';
+        empty.style.display = 'flex';
+      });
+
+      stage.addEventListener('wheel', (event) => {
+        if (!naturalWidth) return;
+        event.preventDefault();
+        const factor = Math.exp(-event.deltaY * 0.0015);
+        const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, scale * factor));
+        const rect = stage.getBoundingClientRect();
+        const cursorX = event.clientX - rect.left - rect.width / 2;
+        const cursorY = event.clientY - rect.top - rect.height / 2;
+        const ratio = next / scale;
+        panX = cursorX - (cursorX - panX) * ratio;
+        panY = cursorY - (cursorY - panY) * ratio;
+        scale = next;
+        applyTransform();
+      }, { passive: false });
+
+      stage.addEventListener('pointerdown', (event) => {
+        if (!naturalWidth || event.button !== 0) return;
+        drag = { x: event.clientX, y: event.clientY, panX, panY };
+        stage.classList.add('dragging');
+        stage.setPointerCapture(event.pointerId);
+      });
+
+      stage.addEventListener('pointermove', (event) => {
+        if (!drag) return;
+        panX = drag.panX + (event.clientX - drag.x);
+        panY = drag.panY + (event.clientY - drag.y);
+        applyTransform();
+      });
+
+      const stopDrag = (event) => {
+        if (!drag) return;
+        drag = null;
+        stage.classList.remove('dragging');
+        try { stage.releasePointerCapture(event.pointerId); } catch { /* ignore */ }
+      };
+      stage.addEventListener('pointerup', stopDrag);
+      stage.addEventListener('pointercancel', stopDrag);
+
+      stage.addEventListener('dblclick', () => {
+        if (naturalWidth) fit();
+      });
+
+      document.querySelectorAll('.resize').forEach((handle) => {
+        handle.addEventListener('pointerdown', async (event) => {
+          if (event.button !== 0) return;
+          event.preventDefault();
+          const bounds = await window.referenceWindow.getBounds();
+          resize = { edge: handle.dataset.resize, startX: event.screenX, startY: event.screenY, bounds };
+          handle.setPointerCapture(event.pointerId);
+        });
+      });
+
+      window.addEventListener('pointermove', (event) => {
+        if (!resize) return;
+        const dx = event.screenX - resize.startX;
+        const dy = event.screenY - resize.startY;
+        let { x, y, width, height } = resize.bounds;
+        if (resize.edge.includes('e')) width += dx;
+        if (resize.edge.includes('s')) height += dy;
+        if (resize.edge.includes('w')) { x += dx; width -= dx; }
+        if (resize.edge.includes('n')) { y += dy; height -= dy; }
+        if (width < 200) { if (resize.edge.includes('w')) x -= 200 - width; width = 200; }
+        if (height < 160) { if (resize.edge.includes('n')) y -= 160 - height; height = 160; }
+        if (resizeFrame) return;
+        resizeFrame = requestAnimationFrame(() => {
+          resizeFrame = 0;
+          window.referenceWindow.setBounds({ x, y, width, height });
+        });
+      });
+
+      window.addEventListener('pointerup', () => { resize = null; });
+
+      bar.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-act]');
+        if (!button) return;
+        const action = button.dataset.act;
+        if (action === 'open') void chooseImage();
+        else if (action === 'fit') fit();
+        else if (action === 'zoom-in') { scale = Math.min(MAX_ZOOM, scale * 1.15); applyTransform(); }
+        else if (action === 'zoom-out') { scale = Math.max(MIN_ZOOM, scale / 1.15); applyTransform(); }
+        else if (action === 'close') window.referenceWindow.close();
+      });
+
+      document.getElementById('empty-open').addEventListener('click', () => void chooseImage());
+
+      async function chooseImage() {
+        const result = await window.referenceWindow.chooseImage();
+        if (result && result.ok && result.path) setImage(result.path);
+      }
+
+      opacityInput.addEventListener('input', () => {
+        opacity = Number(opacityInput.value) || 100;
+        localStorage.setItem('reference.opacity', String(opacity));
+        applyTransform();
+      });
+
+      window.addEventListener('keydown', (event) => {
+        if (event.key === '0') fit();
+        else if (event.key === '+' || event.key === '=') { scale = Math.min(MAX_ZOOM, scale * 1.15); applyTransform(); }
+        else if (event.key === '-') { scale = Math.max(MIN_ZOOM, scale / 1.15); applyTransform(); }
+        else if (event.key === 'o' || event.key === 'O') void chooseImage();
+        else if (event.key === 'Escape') window.referenceWindow.close();
+      });
+
+      window.addEventListener('resize', () => {
+        if (!naturalWidth) return;
+        if (Math.abs(scale - fitScale) < 0.001) fit();
+      });
+
+      window.referenceWindow.onImage((path) => setImage(path));
+      applyTransform();
+    </script>
+  </body>
+</html>

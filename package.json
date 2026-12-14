@@ -1,7 +1,7 @@
 {
   "name": "nyxel",
   "productName": "Texture map",
-  "version": "1.3.9",
+  "version": "1.4.0",
   "description": "Texture map - texture, model, drawing and video toolkit",
   "author": "Texture map",
   "private": true,
@@ -50,6 +50,7 @@
       "dist-electron/**/*",
       "electron/selector.html",
       "electron/editor.html",
+      "electron/reference.html",
       "electron/ocr.ps1",
       "resources/**/*",
       "!resources/official-textures/**/*",

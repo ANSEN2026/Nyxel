@@ -14,6 +14,7 @@ import { HomeView } from './views/home';
 import { ModelView } from './views/model';
 import { NotesView } from './views/notes';
 import { PluginsView } from './views/plugins';
+import { ReferenceView } from './views/reference';
 import { SettingsView } from './views/settings';
 import { setUndoHistoryLimit } from './lib/undo-history';
 import { TextureView } from './views/texture';
@@ -88,6 +89,11 @@ appRoot.innerHTML = `
             <span class="nav-tooltip">展开扩展</span>
           </button>
           <div class="nav-extensions-body" id="nav-extensions">
+            <button class="nav-button" data-view="reference" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="2.2"/><circle cx="8.4" cy="9" r="1.5"/><path d="m4.5 17 4.7-4.4 3.2 2.9 3-2.8 4.1 4.3"/></svg>
+              <span class="nav-label">参考图</span>
+              <span class="nav-tooltip">参考图置顶</span>
+            </button>
             <button class="nav-button" data-view="audio" type="button">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>
               <span class="nav-label">音频调节</span>
@@ -393,6 +399,7 @@ let downloadView: DownloadView;
 let notesView: NotesView;
 let audioView: AudioView;
 let pluginsView: PluginsView;
+let referenceView: ReferenceView;
 let settingsView: SettingsView;
 let aboutView: AboutView;
 let accountView: AccountView;
@@ -580,6 +587,7 @@ function showView(view: ViewName): void {
   if (currentView === 'notes') notesView.deactivate();
   if (currentView === 'audio') audioView.deactivate();
   if (currentView === 'plugins') pluginsView.deactivate();
+  if (currentView === 'reference') referenceView.deactivate();
 
   currentView = view;
   if (isResourceView(view)) {
@@ -606,6 +614,7 @@ function showView(view: ViewName): void {
   notesView.element.classList.toggle('hidden', view !== 'notes');
   audioView.element.classList.toggle('hidden', view !== 'audio');
   pluginsView.element.classList.toggle('hidden', view !== 'plugins');
+  referenceView.element.classList.toggle('hidden', view !== 'reference');
 
   document.querySelectorAll('.nav-button').forEach((button) => {
     const element = button as HTMLElement;
@@ -620,7 +629,7 @@ function showView(view: ViewName): void {
     button.classList.toggle('active', active);
     button.setAttribute('aria-selected', String(active));
   });
-  if (view === 'draw' || view === 'videos' || view === 'notes' || view === 'audio') {
+  if (view === 'draw' || view === 'videos' || view === 'notes' || view === 'audio' || view === 'reference') {
     setNavExtensions(true, false);
   }
 
@@ -638,7 +647,8 @@ function showView(view: ViewName): void {
     download: '下载',
     notes: '备忘录',
     audio: '音频调节',
-    plugins: '插件中心'
+    plugins: '插件中心',
+    reference: '参考图'
   };
   status.set(viewLabels[view], '', '');
 
@@ -681,6 +691,9 @@ function showView(view: ViewName): void {
   } else if (view === 'plugins') {
     pluginsView.activate();
     updateTitle('插件中心');
+  } else if (view === 'reference') {
+    void referenceView.activate();
+    updateTitle('参考图');
   } else {
     modelView.activate();
     updateTitle('模型');
@@ -949,6 +962,7 @@ async function bootstrap(): Promise<void> {
   notesView = new NotesView(callbacks);
   audioView = new AudioView(callbacks);
   pluginsView = new PluginsView(callbacks);
+  referenceView = new ReferenceView(callbacks);
   settingsView = new SettingsView(saveSettings, toast);
   aboutView = new AboutView(toast);
   accountView = new AccountView(toast, applyAccountIndicator);
@@ -983,7 +997,8 @@ async function bootstrap(): Promise<void> {
     downloadView.element,
     notesView.element,
     audioView.element,
-    pluginsView.element
+    pluginsView.element,
+    referenceView.element
   );
   textureView.element.classList.add('hidden');
   modelView.element.classList.add('hidden');
@@ -998,6 +1013,7 @@ async function bootstrap(): Promise<void> {
   notesView.element.classList.add('hidden');
   audioView.element.classList.add('hidden');
   pluginsView.element.classList.add('hidden');
+  referenceView.element.classList.add('hidden');
   document.body.append(settingsView.element, aboutView.element, accountView.element);
 
   bindSidebar();
