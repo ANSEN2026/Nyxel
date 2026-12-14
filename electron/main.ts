@@ -146,6 +146,7 @@ let currentHotkey = '';
 let hotkeyRegistered = false;
 let referenceWindow: BrowserWindow | null = null;
 let referenceImagePath = '';
+const referenceSupportsAcrylic = process.platform === 'win32' && Number(os.release().split('.')[2] || 0) >= 22000;
 let selectorWindows: BrowserWindow[] = [];
 const selectorSessions = new Map<number, SelectorSession>();
 let selectorResolver: ((result: CaptureResult) => void) | null = null;
@@ -1085,6 +1086,7 @@ function createReferenceWindow(): BrowserWindow {
     frame: false,
     transparent: true,
     backgroundColor: '#00000000',
+    backgroundMaterial: referenceSupportsAcrylic ? 'acrylic' : 'none',
     resizable: true,
     minimizable: false,
     maximizable: false,
@@ -5642,6 +5644,15 @@ function registerIpc(): void {
     if (!referenceWindow || referenceWindow.isDestroyed()) return null;
     const bounds = referenceWindow.getBounds();
     return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
+  });
+  ipcMain.handle('reference:setGlass', (_event, enabled: boolean) => {
+    if (!referenceSupportsAcrylic || !referenceWindow || referenceWindow.isDestroyed()) return false;
+    try {
+      referenceWindow.setBackgroundMaterial(enabled ? 'acrylic' : 'none');
+      return true;
+    } catch {
+      return false;
+    }
   });
   ipcMain.handle('reference:setBounds', (_event, bounds: { x?: number; y?: number; width?: number; height?: number }) => {
     if (!referenceWindow || referenceWindow.isDestroyed()) return false;

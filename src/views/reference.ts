@@ -49,7 +49,7 @@ export class ReferenceView {
             <button type="button" data-ref-open>更换图片</button>
             <button type="button" class="primary" data-ref-pin>置顶显示</button>
             <button type="button" data-ref-close-window>关闭置顶窗口</button>
-            <p class="reference-hint">置顶窗口中：滚轮缩放，拖动画面平移，双击适应窗口；鼠标移入底部可调透明度。</p>
+            <p class="reference-hint">置顶窗口中：滚轮缩放，拖动画面平移，双击适应窗口；鼠标移入底部可分别调节背景玻璃和图片透明度。</p>
           </aside>
         </div>
       </div>

@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('referenceWindow', {
   },
   chooseImage: () => ipcRenderer.invoke('reference:chooseImage'),
   setImage: (filePath: string) => ipcRenderer.invoke('reference:setImage', filePath),
+  setGlass: (enabled: boolean) => ipcRenderer.invoke('reference:setGlass', enabled),
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
   getBounds: () => ipcRenderer.invoke('reference:getBounds'),
   setBounds: (bounds: { x: number; y: number; width: number; height: number }) => ipcRenderer.invoke('reference:setBounds', bounds),
