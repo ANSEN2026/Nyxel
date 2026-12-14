@@ -73,16 +73,19 @@ export class ReferenceView {
 
     this.element.addEventListener('dragover', (event) => {
       event.preventDefault();
+      event.stopPropagation();
       if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
       this.element.classList.add('reference-drop');
     });
     this.element.addEventListener('dragenter', (event) => {
       event.preventDefault();
+      event.stopPropagation();
       this.dragDepth += 1;
       this.element.classList.add('reference-drop');
     });
     this.element.addEventListener('dragleave', (event) => {
       event.preventDefault();
+      event.stopPropagation();
       this.dragDepth = Math.max(0, this.dragDepth - 1);
       if (!this.dragDepth) this.element.classList.remove('reference-drop');
     });
@@ -92,6 +95,7 @@ export class ReferenceView {
 
     this.element.addEventListener('drop', (event) => {
       event.preventDefault();
+      event.stopPropagation();
       this.dragDepth = 0;
       this.element.classList.remove('reference-drop');
       const file = event.dataTransfer?.files?.[0];

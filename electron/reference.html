@@ -29,10 +29,25 @@
         top: 6px;
         left: 6px;
         right: 6px;
-        height: 12px;
+        height: 18px;
         z-index: 20;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: move;
         -webkit-app-region: drag;
       }
+      .drag-grip {
+        width: 42px;
+        height: 4px;
+        border-radius: 2px;
+        background: rgba(255, 255, 255, 0.42);
+        opacity: 0;
+        transition: opacity 0.16s ease;
+        pointer-events: none;
+      }
+      body:hover .drag-grip { opacity: 1; }
+      body.dropping::after { border-color: rgba(124, 108, 255, 0.9); }
       #stage {
         position: fixed;
         inset: 0;
@@ -160,7 +175,7 @@
     </style>
   </head>
   <body>
-    <div class="dragbar"></div>
+    <div class="dragbar"><span class="drag-grip"></span></div>
     <div id="stage">
       <img id="image" alt="参考图" draggable="false" />
       <div id="empty">
@@ -342,6 +357,39 @@
       });
 
       document.getElementById('empty-open').addEventListener('click', () => void chooseImage());
+
+      let dropDepth = 0;
+      window.addEventListener('dragover', (event) => {
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+      });
+      window.addEventListener('dragenter', (event) => {
+        event.preventDefault();
+        dropDepth += 1;
+        document.body.classList.add('dropping');
+      });
+      window.addEventListener('dragleave', (event) => {
+        event.preventDefault();
+        dropDepth = Math.max(0, dropDepth - 1);
+        if (!dropDepth) document.body.classList.remove('dropping');
+      });
+      window.addEventListener('drop', async (event) => {
+        event.preventDefault();
+        dropDepth = 0;
+        document.body.classList.remove('dropping');
+        const file = event.dataTransfer?.files?.[0];
+        if (!file) return;
+        if (!/\.(png|jpe?g|webp|bmp|gif)$/i.test(file.name)) return;
+        let path = '';
+        try {
+          path = window.referenceWindow.getPathForFile(file) || '';
+        } catch {
+          path = '';
+        }
+        if (!path) return;
+        const result = await window.referenceWindow.setImage(path);
+        if (result && result.ok) setImage(path);
+      });
 
       async function chooseImage() {
         const result = await window.referenceWindow.chooseImage();
