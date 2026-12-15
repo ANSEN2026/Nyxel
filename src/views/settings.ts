@@ -147,7 +147,7 @@ export class SettingsView {
 
           <section class="settings-section">
             <h3>下载与更新</h3>
-            <div class="settings-hint" id="set-update-status">最新安装包通过 Texture map 网盘下载页发布，提取码 FrTU。点击「打开下载页」会在浏览器中打开。</div>
+            <div class="settings-hint" id="set-update-status">启动时自动检查 GitHub 正式版。发现新版本后，可前往 GitHub 下载安装包。</div>
           </section>
 
           <section class="settings-section">
@@ -156,7 +156,7 @@ export class SettingsView {
               <div><strong>Texture map</strong> <span id="set-version">v1.0</span> · 正式版</div>
               <div id="set-runtime" class="muted"></div>
               <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
-                <button data-action="check-update">打开下载页</button>
+                <button data-action="check-update">检查更新</button>
                 <button data-action="licenses">许可清单</button>
                 <button data-action="privacy">隐私说明</button>
               </div>
@@ -272,30 +272,25 @@ export class SettingsView {
       if (!downloadButton || this.appInfo?.windowsStore) return;
       const status = this.element.querySelector('#set-update-status') as HTMLElement | null;
       downloadButton.disabled = true;
-      downloadButton.textContent = '打开中…';
+      downloadButton.textContent = '检查中…';
       try {
         const result = await window.nyxel.update.check();
-        const url = result.downloadUrl ?? result.releaseUrl;
-        if (!url) {
-          if (status) status.textContent = '下载地址不可用，请稍后重试。';
-          this.toast('下载地址不可用', 'error');
-          return;
-        }
-        window.open(url, '_blank');
-        if (result.ok && result.hasUpdate && result.latestVersion) {
-          if (status) status.textContent = `发现新版本 v${result.latestVersion}，已打开网盘下载页，提取码 FrTU。`;
-          this.toast(`发现新版本 v${result.latestVersion}，已打开网盘下载页`, 'success');
-        } else {
-          if (status) status.textContent = '已打开 Texture map 网盘下载页，提取码 FrTU。';
-          this.toast('已打开网盘下载页', 'success');
+        if (!result.ok) {
+          if (status) status.textContent = '暂时无法检查版本，请使用顶部下载按钮访问 GitHub。';
+          this.toast('检查更新失败，请稍后重试', 'error');
+        } else if (result.hasUpdate && result.latestVersion && result.releaseUrl) {
+          if (status) status.textContent = `发现新版本 v${result.latestVersion}，已打开 GitHub 发布页。`;
+          window.open(result.releaseUrl, '_blank');
+        } else if (status) {
+          status.textContent = `当前版本 v${result.currentVersion}，未发现更新。`;
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        if (status) status.textContent = `打开失败：${message}`;
-        this.toast(`打开下载页失败：${message}`, 'error');
+        if (status) status.textContent = `检查失败：${message}`;
+        this.toast(`检查更新失败：${message}`, 'error');
       } finally {
         downloadButton.disabled = false;
-        downloadButton.textContent = '打开下载页';
+        downloadButton.textContent = '检查更新';
       }
     });
     this.element.querySelector('[data-action="licenses"]')?.addEventListener('click', () => {
@@ -335,8 +330,8 @@ export class SettingsView {
         updateStatus.textContent = 'Microsoft Store 版本由商店自动更新。';
       } else {
         downloadButton.disabled = false;
-        downloadButton.textContent = '打开下载页';
-        updateStatus.textContent = '最新安装包通过 Texture map 网盘下载页发布，提取码 FrTU。点击「打开下载页」会在浏览器中打开。';
+        downloadButton.textContent = '检查更新';
+        updateStatus.textContent = '启动时自动检查 GitHub 正式版。发现新版本后，可前往 GitHub 下载安装包。';
       }
     }
     this.element.classList.remove('hidden');

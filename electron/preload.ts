@@ -34,6 +34,8 @@ contextBridge.exposeInMainWorld('nyxel', {
   file: {
     read: (filePath: string) => ipcRenderer.invoke('file:read', filePath),
     openProject: (filePath?: string) => ipcRenderer.invoke('file:openProject', filePath),
+    nearbyMaps: (file:string)=>ipcRenderer.invoke('file:nearbyMaps',file),
+    recoverPng: () => ipcRenderer.invoke('file:recoverPng'),
     savePng: (data: Uint8Array, suggestedName: string, sourceDirectory?: string) =>
       ipcRenderer.invoke('file:savePng', data, suggestedName, sourceDirectory),
     saveText: (text: string, suggestedName: string) => ipcRenderer.invoke('file:saveText', text, suggestedName),

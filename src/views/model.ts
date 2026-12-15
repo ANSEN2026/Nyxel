@@ -420,6 +420,8 @@ export class ModelView {
         <details class="toolbar-menu" data-3d-only>
           <summary>更多</summary>
           <div class="toolbar-menu-pop">
+            <button type="button" data-model-pbr>当前模型 PBR 预览…</button>
+            <button type="button" data-turntable>模型检查与转台…</button>
             <button type="button" data-action="texture">外部贴图…</button>
             <button type="button" data-action="light-panel">光照角度…</button>
             <div class="toolbar-menu-sep"></div>
@@ -836,6 +838,15 @@ export class ModelView {
       </div>
     `;
 
+    this.element.querySelector('[data-model-pbr]')!.addEventListener('click',async()=>{
+      if(!this.model)return this.callbacks.toast('请先打开模型','info');
+      (await import('../lib/material')).material(this.model);
+    });
+    this.element.querySelector('[data-turntable]')!.addEventListener('click',async()=>{
+      if(!this.model)return this.callbacks.toast('请先打开模型','info');
+      const source=this.model;
+      (await import('../lib/turntable')).turntable(source);
+    });
     this.canvas = this.element.querySelector('canvas') as HTMLCanvasElement;
     this.body = this.element.querySelector('.model-body') as HTMLElement;
     this.emptyState = this.element.querySelector('.view-empty') as HTMLElement;
@@ -1679,6 +1690,16 @@ export class ModelView {
       const loader = new FBXLoader(manager);
       const arrayBuffer = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength) as ArrayBuffer;
       const basePath = filePath ? `${filePath.replace(/[\\/][^\\/]*$/, '')}/` : '';
+      if(filePath){
+        // Resolve broken FBX paths by matching the original basename in the model directory.
+        const nearby=await window.nyxel.file.nearbyMaps(filePath).catch(()=>[] as string[]);
+        const matches=new Map(nearby.map(p=>[basename(p).toLowerCase(),p]));
+        manager.setURLModifier(url=>{
+          if(/^(blob|data):/i.test(url))return url;
+          const local=matches.get(basename(url.replace(/\\/g,'/')).toLowerCase());
+          return local ? window.nyxel.reference.mediaUrl(local) : url;
+        });
+      }
       const object = loader.parse(arrayBuffer, basePath);
       this.setModel(object, name, filePath, axis, missingTextures);
     } catch (error) {

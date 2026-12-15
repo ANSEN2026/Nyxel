@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 
 contextBridge.exposeInMainWorld('referenceWindow', {
+  onBoard: (fn:()=>void)=>{ipcRenderer.on('reference:board',()=>fn())},
+  pass: () => ipcRenderer.invoke('reference:pass'),
   onImage: (callback: (path: string) => void) => {
     const listener = (_event: unknown, path: string) => callback(path);
     ipcRenderer.on('reference:image', listener);

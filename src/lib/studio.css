@@ -1,0 +1,34 @@
+.studio{color:var(--text);background:var(--panel);border:1px solid var(--border-strong);border-radius:16px;box-shadow:var(--shadow);width:min(1040px,94vw);max-height:92vh;margin:auto;padding:20px;overflow:auto;font-size:13px}
+.studio::backdrop{background:#08091894;backdrop-filter:blur(5px)}
+.studio :is(header,section,footer,#opts){display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px}
+.studio header{justify-content:space-between;font-size:17px}
+.studio :is(button,select,input:not([type=range],[type=checkbox])){background:var(--panel-3);color:inherit;border:1px solid var(--border);padding:7px 11px;border-radius:8px;max-width:100%}
+.studio button:hover,.studio button:focus-visible,.studio #run{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-fg)}
+.studio canvas{display:block;margin:12px auto;max-width:100%;max-height:54vh;border-radius:8px;background:repeating-conic-gradient(#272930 0 25%,#31333c 0 50%) 50%/20px 20px}
+.studio output,.studio p{color:var(--muted);overflow-wrap:anywhere}
+.studio p{max-height:48px;overflow:auto}
+.studio input[type=number]{width:90px}
+.studio.finder{width:min(520px,90vw)}
+.finder input{width:100%;margin-bottom:12px}
+.finder section{display:grid;gap:4px;max-height:48vh;overflow:auto}
+.finder section button{text-align:left;padding:11px 14px}
+.sidebar .nav-button,.home .recent-card{transition:background .15s,border-color .15s,box-shadow .15s}
+.home .recent-card:hover{box-shadow:0 4px 16px #08091a22;border-color:var(--accent-border)}
+.studio label{display:inline-flex;align-items:center;gap:6px}
+@media(max-width:980px){.studio{padding:12px}.studio section{gap:6px}}
+.home .home-actions{flex-wrap:wrap}
+.home .recent h2{display:flex;align-items:center;gap:6px}
+.home .recent h2 button{background:transparent;font-weight:400;border:1px solid transparent;border-radius:7px;color:var(--muted);padding:4px 10px;font-size:12px}
+.home .recent h2 button:first-child{margin-left:auto}
+.home .recent h2 button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent-fg);border-color:var(--accent-border)}
+.sidebar #finder{border:1px solid var(--border);background:var(--panel-2);color:var(--muted);margin:4px 0}
+.sidebar #finder:hover{color:var(--text);border-color:var(--accent-border)}
+.sidebar #finder .nav-label:after{content:'Ctrl K';font-size:10px;letter-spacing:.3px;margin-left:12px;padding:2px 5px;border:1px solid var(--border-strong);border-radius:4px}
+.studio :is(button,select){cursor:pointer}
+.studio :is(button,select,input):focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.studio #slots button{max-width:230px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.studio #light input{width:105px;accent-color:var(--accent)}
+.studio section:empty{display:none}
+.studio canvas{object-fit:contain}
+@media (max-height:780px){.studio canvas{max-height:42vh!important}.studio section{gap:6px}}
+@media (prefers-reduced-motion:reduce){.sidebar .nav-button,.home .recent-card{transition:none}}

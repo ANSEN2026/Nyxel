@@ -17,17 +17,19 @@ export class HomeView {
       <div class="home-hero">
         <img class="hero-mark" src="${heroUrl}" alt="Texture map" draggable="false" />
         <h1>Texture map</h1>
-        <p>贴图 · 模型 · 视频 · 绘画 · v1.0 正式版</p>
+        <p>材质预览 · 贴图处理 · 模型检查</p>
         <div class="home-actions">
           <button class="primary" data-action="open-texture">打开贴图</button>
           <button data-action="open-model">打开模型</button>
+          <button data-home-material>PBR 材质</button>
+          <button data-home-lab>贴图实验室</button>
         </div>
       </div>
       <div class="dropzone" id="home-dropzone">
         把贴图或 FBX 文件拖到这里，或使用上方按钮
       </div>
       <div class="recent">
-        <h2>最近项目</h2>
+        <h2>最近项目 <button data-filter="all">全部</button> <button data-filter="texture">贴图</button> <button data-filter="model">模型</button></h2>
         <div class="recent-grid" id="recent-grid"></div>
       </div>
     `;
@@ -40,6 +42,12 @@ export class HomeView {
       void this.pickModel();
     });
 
+    this.element.querySelector('[data-home-material]')!.addEventListener('click',()=>void import('../lib/material').then(m=>m.material()));
+    this.element.querySelector('[data-home-lab]')!.addEventListener('click',()=>void import('../lib/studio').then(m=>m.lab()));
+    this.element.querySelectorAll<HTMLButtonElement>('[data-filter]').forEach(button=>button.onclick=()=>{
+      this.filter=button.dataset.filter!;
+      this.renderRecent(this.getRecent());
+    });
     const dropzone = this.element.querySelector('#home-dropzone') as HTMLElement;
     dropzone.addEventListener('dragover', (event) => {
       event.preventDefault();
@@ -59,8 +67,10 @@ export class HomeView {
     if (filePath) await this.callbacks.openModelPath(filePath);
   }
 
+  private filter='all';
   renderRecent(recent: RecentProject[]): void {
-    const items = recent.slice(0, 8);
+    this.element.querySelectorAll<HTMLButtonElement>('[data-filter]').forEach(b=>b.setAttribute('aria-pressed',String(this.filter===b.dataset.filter)));
+    const items = recent.filter(item=>this.filter==='all'||this.filter===item.type).slice(0, 8);
     if (!items.length) {
       this.recentGrid.innerHTML = '<div class="empty-hint">还没有最近项目。打开一张贴图或一个 FBX 后会出现在这里。</div>';
       return;

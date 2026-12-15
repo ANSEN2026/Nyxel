@@ -21,7 +21,7 @@ export class ReferenceView {
     this.element.innerHTML = `
       <div class="view-toolbar">
         <strong class="files-title">参考图</strong>
-        <span class="files-sub">单张切换 · 置顶预览</span>
+        <button data-board>多图参考板</button>
         <span class="spacer"></span>
         <button type="button" class="primary" data-ref-open>打开图片</button>
         <button type="button" data-ref-pin>置顶显示</button>
@@ -61,6 +61,7 @@ export class ReferenceView {
     this.name = this.element.querySelector('#reference-name') as HTMLElement;
     this.meta = this.element.querySelector('#reference-meta') as HTMLElement;
 
+    this.element.querySelector('[data-board]')!.addEventListener('click',()=>void window.nyxel.reference.openWindow(''));
     this.element.querySelectorAll('[data-ref-open]').forEach((button) => {
       button.addEventListener('click', () => void this.openImage());
     });

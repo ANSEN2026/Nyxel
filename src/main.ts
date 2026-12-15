@@ -1,4 +1,5 @@
 import './styles.css';
+import {palette} from './lib/studio';
 import logoUrl from './assets/app-icon-face.png';
 import { audioMonitor } from './lib/audio-monitor';
 import { startTitleWave } from './lib/title-wave';
@@ -45,6 +46,7 @@ appRoot.innerHTML = `
           <span class="nav-label">首页</span>
           <span class="nav-tooltip">首页 Ctrl+0</span>
         </button>
+        <button class="nav-button" id="finder" title="快速打开 Ctrl + K"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span class="nav-label">快速打开</span><span class="nav-tooltip">Ctrl + K</span></button>
         <div class="nav-group">
           <div class="nav-section-title">创作</div>
           <button class="nav-button" data-view="texture" type="button">
@@ -215,8 +217,8 @@ function applyUpdateResult(result: { ok: boolean; hasUpdate?: boolean; latestVer
   if (!updateButton) return;
   if (result.ok && result.hasUpdate && result.latestVersion) {
     updateButton.classList.add('has-update');
-    updateButton.title = `发现新版本 v${result.latestVersion}，点击前往网盘下载`;
-    updateButton.setAttribute('aria-label', `发现新版本 v${result.latestVersion}，前往网盘下载`);
+    updateButton.title = `发现新版本 v${result.latestVersion}，点击前往 GitHub 下载`;
+    updateButton.setAttribute('aria-label', `发现新版本 v${result.latestVersion}，前往 GitHub 下载`);
   } else {
     updateButton.classList.remove('has-update');
     updateButton.title = '下载最新版本';
@@ -246,9 +248,9 @@ async function openDownloadPage(): Promise<void> {
     }
     window.open(url, '_blank');
     if (result.ok && result.hasUpdate && result.latestVersion) {
-      toast(`发现新版本 v${result.latestVersion}，已打开网盘下载页`, 'success');
+      toast(`发现新版本 v${result.latestVersion}，已打开 GitHub 下载页`, 'success');
     } else {
-      toast('已打开 Texture map 网盘下载页', 'success');
+      toast('已打开 Texture map GitHub 下载页', 'success');
     }
   } catch {
     toast('无法打开下载页，请稍后重试', 'error');
@@ -1061,4 +1063,10 @@ async function bootstrap(): Promise<void> {
   maximizeButton.textContent = maximized ? '❐' : '□';
 }
 
+const openFinder=()=>{if(!document.querySelector("dialog.studio[open]"))palette()};
+document.querySelector<HTMLButtonElement>('#finder')!.onclick=openFinder;
+window.addEventListener('keydown',e=>{
+ if(document.querySelector('dialog.studio[open]'))return;
+ if(e.ctrlKey && e.code==='KeyK'){e.preventDefault();e.stopImmediatePropagation();openFinder()}
+},true);
 void bootstrap();

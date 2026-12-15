@@ -387,6 +387,8 @@ export interface NyxelApi {
   file: {
     read: (filePath: string) => Promise<Uint8Array>;
     openProject: (filePath?: string) => Promise<{ path: string; data: Uint8Array } | null>;
+    nearbyMaps: (file:string)=>Promise<string[]>;
+    recoverPng: () => Promise<void>;
     savePng: (data: Uint8Array, suggestedName: string, sourceDirectory?: string) => Promise<string | null>;
     saveText: (text: string, suggestedName: string) => Promise<string | null>;
     saveBinary: (data: Uint8Array, suggestedName: string) => Promise<string | null>;

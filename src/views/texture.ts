@@ -545,6 +545,7 @@ export class TextureView {
     this.element.innerHTML = `
       <div class="view-toolbar texture-actionbar">
         <button data-action="open">打开贴图</button>
+        <button data-lab>实验室</button><button data-pbr>PBR</button>
         <span class="spacer"></span>
         <button data-action="ai" title="AI 超分">超分</button>
         <button data-action="export" title="导出 PNG">导出</button>
@@ -1340,6 +1341,8 @@ export class TextureView {
       </div>
     `;
 
+    this.element.querySelector('[data-lab]')!.addEventListener('click',()=>void import('../lib/studio').then(m=>m.lab()));
+    this.element.querySelector('[data-pbr]')!.addEventListener('click',()=>void import('../lib/material').then(m=>m.material()));
     this.canvas = this.element.querySelector('canvas') as HTMLCanvasElement;
     this.toolSizeInput = this.element.querySelector('#texture-tool-size') as HTMLInputElement;
     this.toolSizeValue = this.element.querySelector('#texture-tool-size-value') as HTMLElement;
@@ -2772,7 +2775,7 @@ export class TextureView {
       ? '检测到法线贴图 · G 通道已反转'
       : '检测到法线贴图 · 可切换 G 通道方向（OpenGL / DirectX）';
     const button = this.element.querySelector('[data-action="normal-g"]') as HTMLButtonElement | null;
-    if (button) button.textContent = this.normalGInverted ? '恢复 G' : '反转 G';
+    if (button) button.textContent = this.normalGInverted ? '恢复 G 方向' : 'OpenGL ↔ DirectX';
   }
 
   private toggleNormalG(): void {

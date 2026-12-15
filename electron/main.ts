@@ -144,6 +144,7 @@ interface SelectorSession {
 let mainWindow: BrowserWindow | null = null;
 let currentHotkey = '';
 let hotkeyRegistered = false;
+let passActive = false;
 let referenceWindow: BrowserWindow | null = null;
 let referenceImagePath = '';
 const referenceSupportsAcrylic = process.platform === 'win32' && Number(os.release().split('.')[2] || 0) >= 22000;
@@ -1102,6 +1103,16 @@ function createReferenceWindow(): BrowserWindow {
     }
   });
   referenceWindow = win;
+  const toggle = 'Control+Alt+H';
+  const registered = globalShortcut.register(toggle, () => {
+    if (win.isVisible()) win.hide();
+    else win.show();
+  });
+  win.once('closed', () => {
+    if (registered) globalShortcut.unregister(toggle);
+    if (passActive) globalShortcut.unregister('Control+Alt+I');
+    passActive = false;
+  });
   if (!saved) win.center();
   win.setAlwaysOnTop(true, 'floating');
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
@@ -1162,14 +1173,22 @@ async function recordScreenshot(buffer: Buffer): Promise<string> {
 
 async function libraryThumbnail(filePath: string, mtimeMs: number): Promise<string | undefined> {
   const cached = libraryThumbnailCache.get(filePath);
-  if (cached && cached.mtimeMs === mtimeMs) return cached.dataUrl;
+  if (cached && cached.mtimeMs === mtimeMs) {
+    libraryThumbnailCache.delete(filePath);
+    libraryThumbnailCache.set(filePath,cached);
+    return cached.dataUrl;
+  }
+  const remember=(dataUrl?:string)=>{
+    if(libraryThumbnailCache.size>=500)libraryThumbnailCache.delete(libraryThumbnailCache.keys().next().value!);
+    libraryThumbnailCache.set(filePath,{mtimeMs,dataUrl});
+  };
   try {
     const image = await nativeImage.createThumbnailFromPath(filePath, { width: 360, height: 240 });
     const dataUrl = image.isEmpty() ? undefined : image.toDataURL();
-    libraryThumbnailCache.set(filePath, { mtimeMs, dataUrl });
+    remember(dataUrl);
     return dataUrl;
   } catch {
-    libraryThumbnailCache.set(filePath, { mtimeMs, dataUrl: undefined });
+    remember();
     return undefined;
   }
 }
@@ -2592,15 +2611,12 @@ async function importLibraryVideos(): Promise<{ ok: boolean; imported?: number; 
   return { ok: true, imported };
 }
 
-// Downloads and update notices are distributed through the Texture map Quark
-// share instead of GitHub Releases. The share includes the extraction code.
-const DOWNLOAD_URL = 'https://pan.quark.cn/s/97c974aad2b7?pwd=FrTU';
-
-// A small source-controlled manifest tells installed builds whether a newer
-// release exists. The actual installer is always distributed through Quark.
+const DOWNLOAD_URL = 'https://github.com/ANSEN2026/Nyxel/releases/latest';
+const RELEASE_API = 'https://api.github.com/repos/ANSEN2026/Nyxel/releases/latest';
 const VERSION_MANIFEST_URLS = process.env.NYXEL_UPDATE_MANIFEST_URL
   ? [process.env.NYXEL_UPDATE_MANIFEST_URL]
   : [
+      RELEASE_API,
       'https://raw.githubusercontent.com/ANSEN2026/Nyxel/main/version.json',
       'https://cdn.jsdelivr.net/gh/ANSEN2026/Nyxel@main/version.json'
     ];
@@ -2656,9 +2672,17 @@ async function fetchVersionManifest(): Promise<VersionManifest | null> {
         signal: AbortSignal.timeout(6000)
       });
       if (!response.ok) continue;
-      const manifest = await response.json() as VersionManifest;
-      if (typeof manifest.version !== 'string' || !/^\d+\.\d+\.\d+/.test(manifest.version)) continue;
-      return manifest;
+      const data = await response.json() as VersionManifest & {
+        tag_name?: string;
+        draft?: boolean;
+        prerelease?: boolean;
+        published_at?: string;
+      };
+      const release = url === RELEASE_API;
+      if (data.draft || data.prerelease) continue;
+      const version = release ? data.tag_name?.replace(/^v/, '') : data.version;
+      if (typeof version !== 'string' || !/^\d+\.\d+\.\d+$/.test(version)) continue;
+      return { version, publishedAt: release ? data.published_at : data.publishedAt };
     } catch {
       // try the next mirror
     }
@@ -2683,15 +2707,14 @@ async function checkForUpdates(): Promise<UpdateCheckResult> {
       releaseUrl: DOWNLOAD_URL,
       downloadUrl: DOWNLOAD_URL,
       channel: 'stable',
-      message: '请前往 Texture map 网盘下载页获取最新版本（提取码 FrTU）',
+      message: '请前往 GitHub Releases 查看最新版本',
       error: '版本信息暂时不可用'
     };
   }
   const latestVersion = manifest.version;
   const hasUpdate = isNewerVersion(latestVersion, currentVersion);
-  const downloadUrl = typeof manifest.downloadUrl === 'string' && /^https?:\/\//i.test(manifest.downloadUrl)
-    ? manifest.downloadUrl
-    : DOWNLOAD_URL;
+  // A remote manifest may signal a version, but cannot redirect the user.
+  const downloadUrl = DOWNLOAD_URL;
   return {
     ok: true,
     currentVersion,
@@ -2703,7 +2726,7 @@ async function checkForUpdates(): Promise<UpdateCheckResult> {
     publishedAt: manifest.publishedAt,
     channel: 'stable',
     message: hasUpdate
-      ? `发现新版本 v${latestVersion}，请前往网盘下载`
+      ? `发现新版本 v${latestVersion}，请前往 GitHub 下载`
       : `已是最新版本（v${currentVersion}）`
   };
 }
@@ -5465,6 +5488,13 @@ function registerIpc(): void {
     return true;
   });
 
+  ipcMain.handle('file:nearbyMaps',async (_event,file:string)=>{
+    if(typeof file!=='string'||!path.isAbsolute(file)||!file.toLowerCase().endsWith('.fbx'))return [];
+    const dir=path.dirname(file);
+    return (await fs.promises.readdir(dir,{withFileTypes:true}))
+      .filter(e=>e.isFile()&&/\.(jpe?g|webp|png|bmp)$/i.test(e.name))
+      .map(e=>path.join(dir,e.name));
+  });
   ipcMain.handle('file:read', async (_event, filePath: string) => {
     return fs.promises.readFile(filePath);
   });
@@ -5540,6 +5570,17 @@ function registerIpc(): void {
     return result.filePath;
   });
 
+  ipcMain.handle('file:recoverPng', async () => {
+    if(!mainWindow)return;
+    const root=path.join(app.getPath('userData'),'png-backups');
+    await fs.promises.mkdir(root,{recursive:true});
+    const choice=await dialog.showOpenDialog(mainWindow,{title:'选择覆盖前备份',defaultPath:root,filters:[{name:'PNG',extensions:['png']}]});
+    if(choice.canceled)return;
+    const file=choice.filePaths[0];
+    if(path.dirname(file)!==root)return;
+    const dest=await dialog.showSaveDialog(mainWindow,{title:'恢复为新文件',defaultPath:path.join(app.getPath('pictures'),'Recovered.png'),filters:[{name:'PNG',extensions:['png']}]});
+    if(!dest.canceled&&dest.filePath)await fs.promises.copyFile(file,dest.filePath,fs.constants.COPYFILE_EXCL);
+  });
   ipcMain.handle('file:savePng', async (_event, data: Uint8Array, suggestedName: string, sourceDirectory?: string) => {
     if (!mainWindow) return null;
     const settings = loadSettings();
@@ -5571,6 +5612,12 @@ function registerIpc(): void {
     const target = result.filePath.toLowerCase().endsWith('.png')
       ? result.filePath
       : `${result.filePath}.png`;
+    if(fs.existsSync(target)){
+      const root=path.join(app.getPath('userData'),'png-backups');
+      await fs.promises.mkdir(root,{recursive:true});
+      const name=new Date().toISOString().replace(/[:.]/g,'-')+'_'+path.basename(target);
+      await fs.promises.copyFile(target,path.join(root,name),fs.constants.COPYFILE_EXCL);
+    }
     await fs.promises.writeFile(target, Buffer.from(data));
     return target;
   });
@@ -5633,8 +5680,27 @@ function registerIpc(): void {
     return false;
   });
 
-  ipcMain.handle('reference:openWindow', (_event, filePath: string) => openReferenceWindow(filePath));
+  ipcMain.handle('reference:openWindow', (_event, filePath: string) => {
+    if(filePath!=='')return openReferenceWindow(filePath);
+    const win=createReferenceWindow();
+    const open=()=>{win.show();win.webContents.send('reference:board')};
+    if(win.webContents.isLoading())win.webContents.once('did-finish-load',open);
+    else open();
+    return {ok:true};
+  });
   ipcMain.handle('reference:setImage', (_event, filePath: string) => setReferenceImage(filePath));
+  ipcMain.handle('reference:pass', event => {
+    const win = referenceWindow;
+    if (!win || win.webContents !== event.sender || passActive) return false;
+    const key = 'Control+Alt+I';
+    passActive = globalShortcut.register(key, () => {
+      win.setIgnoreMouseEvents(false);
+      globalShortcut.unregister(key);
+      passActive = false;
+    });
+    if (passActive) win.setIgnoreMouseEvents(true);
+    return passActive;
+  });
   ipcMain.handle('reference:closeWindow', () => {
     if (referenceWindow && !referenceWindow.isDestroyed()) referenceWindow.close();
     return true;

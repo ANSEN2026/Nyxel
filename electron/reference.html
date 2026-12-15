@@ -220,6 +220,16 @@
       .resize.ne { top: 0; right: 0; width: 10px; height: 10px; cursor: nesw-resize; }
       .resize.sw { bottom: 0; left: 0; width: 10px; height: 10px; cursor: nesw-resize; }
       .resize.se { bottom: 0; right: 0; width: 10px; height: 10px; cursor: nwse-resize; }
+    body.multi #bar,body.multi #stage,#boardTools[hidden]{display:none!important}
+      #board{position:fixed;inset:0;z-index:20;overflow:hidden;background:radial-gradient(#ffffff35 1px,transparent 1px) 0 0/20px 20px;touch-action:none;-webkit-app-region:no-drag}
+      #board img{position:absolute;left:0;top:0;transform-origin:0 0;cursor:move}
+      #board img.chosen{outline:2px solid #958bff}
+      #board img.locked{cursor:default;outline:2px dashed #ffcf65}
+      #board aside{position:absolute;border:1px solid #aaa;background:#aaa3}
+      #boardTools{position:fixed;top:9px;left:10px;right:10px;display:flex;gap:4px;padding:7px;flex-wrap:wrap;align-items:center;z-index:51;border-radius:10px;background:#171823dd;color:white;-webkit-app-region:drag}
+      #boardTools button{width:auto;height:25px;padding:0 5px;color:white;background:#ffffff16;border:0;border-radius:5px;-webkit-app-region:no-drag}
+      #boardTools button:hover{background:#695ad4}
+      #boardTools small{font-size:11px;color:#c8c8db}
     </style>
   </head>
   <body>
@@ -497,5 +507,6 @@
       applyGlass();
       void window.referenceWindow.setGlass(glassOpacity > 0);
     </script>
+  <script src="board.js"></script>
   </body>
 </html>

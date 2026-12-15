@@ -53,6 +53,7 @@ export class FilesView {
   private folderCount = 0;
   private folderTotal = 0;
   private collapsedFolders = new Set<string>();
+  private marks = new Map<string,string>(JSON.parse(localStorage.getItem('assetMarks.v1') || '[]'));
   private searchQuery = '';
   private layoutQueued = false;
   private thumbHeight = Number(localStorage.getItem(ZOOM_KEY)) || 142;
@@ -452,6 +453,64 @@ export class FilesView {
     this.bindZoom();
 
     const search = this.element.querySelector('#files-search') as HTMLInputElement | null;
+    if(search && (this.mode==='textures'||this.mode==='models')){
+      search.placeholder='搜名称、标签、★';
+      const manage=document.createElement('button');
+      manage.textContent='整理';
+      manage.title='批量收藏、标签、重复检测';
+      search.parentElement!.after(manage);
+      manage.onclick=async()=>{
+        const {panel}=await import('../lib/studio');
+        const d=panel('整理当前目录', '<section><button id="fav">★ 收藏</button><button id="unfav">取消收藏</button><input placeholder="输入标签，以空格分开"><button id="tag">设置标签</button><button id="dupe">检查重复</button></section><p></p><div></div>');
+        const rows=d.querySelector('div')!,files=this.currentFiles;
+        const selection=new Set(this.selectedPaths);
+        const status=d.querySelector('output')!;
+        d.querySelector('p')!.textContent='勾选文件后批量处理。搜索 ★ 可查看收藏，设置标签将替换原标签。';
+        function change(fn:(v:string)=>string){
+          for(const f of files)if(selection.has(f.path)){
+            const value=fn(marks.get(f.path)||'').trim();
+            if(value)marks.set(f.path,value);else marks.delete(f.path);
+          }
+          localStorage.setItem('assetMarks.v1',JSON.stringify([...marks]));
+          render(files);refresh();
+        }
+        const marks=this.marks,refresh=()=>this.renderFiles(this.currentFiles);
+        function render(list:LibraryFile[]){
+          rows.replaceChildren();
+          for(const f of list){
+            const row=document.createElement('section'),label=document.createElement('label'),box=document.createElement('input'),locate=document.createElement('button');
+            box.type='checkbox';box.checked=selection.has(f.path);
+            box.onchange=()=>{if(box.checked)selection.add(f.path);else selection.delete(f.path)};
+            label.append(box,f.name+'  '+(marks.get(f.path)||''));
+            locate.textContent='定位';locate.onclick=()=>void window.nyxel.app.showItemInFolder(f.path);
+            row.append(label,locate);rows.append(row);
+          }
+        }
+        render(files);
+        d.querySelector<HTMLButtonElement>('#fav')!.onclick=()=>change(v=>'★ '+v.replace('★','').trim());
+        d.querySelector<HTMLButtonElement>('#unfav')!.onclick=()=>change(v=>v.replace('★',''));
+        d.querySelector<HTMLButtonElement>('#tag')!.onclick=()=>change(v=>(v.includes('★')?'★ ':'')+d.querySelector('input')!.value.replaceAll('★',''));
+        d.querySelector<HTMLButtonElement>('#dupe')!.onclick=async()=>{
+          const counts=new Map<number,number>(),groups=new Map<string,LibraryFile[]>();
+          files.forEach(f=>counts.set(f.size,(counts.get(f.size)||0)+1));
+          let skipped=0;
+          for(const f of files){
+            if(!d.open)return;
+            if(counts.get(f.size)===1)continue;
+            if(f.size>128*1024*1024){skipped++;continue}
+            status.textContent='检查 '+f.name;
+            try{
+              const hash=await crypto.subtle.digest('SHA-256',new Uint8Array(await window.nyxel.file.read(f.path)));
+              const key=Array.from(new Uint8Array(hash)).join(',');
+              groups.set(key,[...(groups.get(key)||[]),f]);
+            }catch{skipped++}
+          }
+          const duplicates=[...groups.values()].filter(g=>g.length>1);
+          selection.clear();render(duplicates.flat());
+          status.textContent=duplicates.length+' 组相同文件，跳过 '+skipped+' 个不可读或超过 128 MB 的文件';
+        };
+      };
+    }
     search?.addEventListener('input', () => {
       this.searchQuery = search.value;
       this.renderFiles(this.currentFiles);
@@ -1169,7 +1228,7 @@ export class FilesView {
     this.currentFiles = files;
     const query = this.searchQuery.trim().toLowerCase();
     const filtered = query
-      ? files.filter((file) => file.name.toLowerCase().includes(query) || file.relative.toLowerCase().includes(query))
+      ? files.filter((file) => file.name.toLowerCase().includes(query) || file.relative.toLowerCase().includes(query) || this.marks.get(file.path)?.toLowerCase().includes(query))
       : files;
 
     this.grid.innerHTML = '';
@@ -1196,6 +1255,10 @@ export class FilesView {
         this.grid.append(this.createFileCard(file));
       }
     }
+    this.grid.querySelectorAll<HTMLElement>('[data-file-path]').forEach(card=>{
+      const mark=this.marks.get(card.dataset.filePath!);
+      if(mark){card.title+=' · '+mark;const badge=card.querySelector('.asset-badge');if(badge&&mark.includes('★'))badge.prepend('★ ')}
+    });
     this.updateCount(filtered.length, files.length, Boolean(query));
     this.scheduleLayout();
   }
