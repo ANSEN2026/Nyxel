@@ -1,6 +1,6 @@
 {
-    "version":  "1.6.2",
-    "downloadUrl":  "https://github.com/ANSEN2026/Nyxel/releases/tag/v1.6.2",
-    "publishedAt":  "2026-12-30T16:39:20Z",
-    "notes":  "工具启用开关、导出前质量检查、独立 UV 窗口、四视口、视图压缩及界面整理。"
+    "version": "1.6.5",
+    "downloadUrl": "https://github.com/ANSEN2026/Nyxel/releases/tag/v1.6.5",
+    "publishedAt": "2026-12-31T17:28:00Z",
+    "notes": "人物 FBX 导入加速、PBR 贴图自动匹配、地板比例修复、模型编辑与视口优化、导出到 UE、公告动态模糊命令。"
 }
